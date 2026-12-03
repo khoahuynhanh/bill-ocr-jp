@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Đọc Bill Nhật — OCR hóa đơn tiếng Nhật</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans JP", sans-serif; margin: 0; background: #f4f6f8; color: #1f2a44; }
+  header { background: #1f2a44; color: #fff; padding: 18px 24px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: 14px; }
+  main { max-width: 960px; margin: 0 auto; padding: 20px; }
+  .card { background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .card h2 { margin: 0 0 10px; font-size: 17px; }
+  #drop { border: 2px dashed #9aa7bd; border-radius: 10px; padding: 28px 16px; text-align: center; color: #5a6b87; cursor: pointer; }
+  #drop:hover { border-color: #2563eb; color: #2563eb; }
+  #drop input { display: none; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .thumb { position: relative; width: 120px; }
+  .thumb img { width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid #dbe2ec; }
+  .thumb button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: none; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; font-size: 13px; line-height: 1; }
+  .thumb .fname { font-size: 11px; color: #5a6b87; word-break: break-all; margin-top: 3px; }
+  label.engine { display: flex; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid #dbe2ec; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
+  label.engine input { margin-top: 3px; }
+  label.engine b { display: block; }
+  label.engine span { font-size: 13px; color: #5a6b87; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type="password"], input[type="text"] { flex: 1; min-width: 220px; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+  button.primary { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 11px 20px; font-size: 15px; cursor: pointer; }
+  button.primary:disabled { background: #94a3b8; cursor: default; }
+  button.small { background: #eef2f7; border: 1px solid #dbe2ec; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  button.small:hover { background: #e2e8f0; }
+  #status { font-size: 14px; color: #5a6b87; margin-top: 10px; min-height: 20px; }
+  .result { border: 1px solid #dbe2ec; border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
+  .result header { background: #eef2f7; color: #1f2a44; padding: 10px 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .result header img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
+  .result header b { flex: 1; min-width: 120px; word-break: break-all; }
+  .result .body { padding: 14px; }
+  .result pre { white-space: pre-wrap; word-break: break-word; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin: 0 0 10px; font-size: 14px; line-height: 1.6; max-height: 320px; overflow: auto; }
+  table.fields { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 14px; }
+  table.fields td { border: 1px solid #e2e8f0; padding: 7px 10px; }
+  table.fields td:first-child { background: #f8fafc; font-weight: 600; width: 140px; }
+  .hint { font-size: 13px; color: #5a6b87; }
+  .ok { color: #15803d; } .err { color: #b91c1c; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Đọc Bill Nhật</h1>
+  <p>Chụp bill / hóa đơn tiếng Nhật → lấy toàn bộ chữ trong bill. Chạy ngay trên trình duyệt, không cần cài đặt.</p>
+</header>
+<main>
+  <div class="card">
+    <h2>1. Chọn ảnh bill</h2>
+    <div id="drop">Bấm để chọn ảnh, hoặc kéo thả ảnh vào đây, hoặc dán (Ctrl+V)<input type="file" id="fileInput" accept="image/*" multiple></div>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Chọn cách đọc</h2>
+    <label class="engine"><input type="radio" name="engine" value="tesseract" checked><span><b>Miễn phí — Tesseract</b><span>Chạy ngay trên máy bạn, không cần key. Đọc chữ in khá tốt; bill mờ, chữ viết tay hoặc bảng phức tạp thì kém chính xác hơn.</span></span></label>
+    <label class="engine"><input type="radio" name="engine" value="gemini"><span><b>Gemini — chính xác hơn</b><span>Dùng key Google AI Studio của bạn (giống key đã dán trong app PPTist). Đọc bảng, chữ dọc và chữ viết tay tốt hơn hẳn.</span></span></label>
+    <div class="row" id="geminiKeyRow" style="display:none; margin-top:8px;">
+      <input type="password" id="geminiKey" placeholder="Dán key Gemini (AI Studio) vào đây">
+      <button class="small" id="saveKeyBtn">Lưu key</button>
+      <span id="keyStatus" class="hint"></span>
+    </div>
+    <p class="hint">Key chỉ lưu trong trình duyệt của bạn (localStorage), không gửi đi đâu khác ngoài Google.</p>
+  </div>
+
+  <div class="card">
+    <h2>3. Đọc bill</h2>
+    <button class="primary" id="runBtn">Đọc tất cả bill</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="results"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const files = []; // {id, file, dataUrl, name}
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('fileInput');
+const thumbsEl = document.getElementById('thumbs');
+const statusEl = document.getElementById('status');
+const resultsEl = document.getElementById('results');
+const KEY_STORE = 'billocr_gemini_api_key';
+
+document.getElementById('geminiKey').value = localStorage.getItem(KEY_STORE) || '';
+if (localStorage.getItem(KEY_STORE)) document.getElementById('keyStatus').textContent = 'Đã lưu key.';
+document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListener('change', () => {
+  document.getElementById('geminiKeyRow').style.display = document.querySelector('input[name="engine"]:checked').value === 'gemini' ? 'flex' : 'none';
+}));
+document.getElementById('saveKeyBtn').addEventListener('click', () => {
+  const k = document.getElementById('geminiKey').value.trim();
+  if (k) { localStorage.setItem(KEY_STORE, k); document.getElementById('keyStatus').textContent = 'Đã lưu key.'; }
+  else { localStorage.removeItem(KEY_STORE); document.getElementById('keyStatus').textContent = 'Đã xóa key.'; }
+});
+
+drop.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => addFiles(e.target.files));
+['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = '#2563eb'; }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = ''; }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].filter(x => x.type.startsWith('image/')); if (f.length) addFiles(f); });
+
+function addFiles(list) {
+  [...list].filter(f => f.type.startsWith('image/')).forEach(f => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      files.push({ id, file: f, dataUrl: reader.result, name: f.name || ('bill-' + (files.length + 1) + '.jpg') });
+      renderThumbs();
+    };
+    reader.readAsDataURL(f);
+  });
+}
+function renderThumbs() {
+  thumbsEl.innerHTML = '';
+  files.forEach(it => {
+    const d = document.createElement('div');
+    d.className = 'thumb';
+    d.innerHTML = `<img src="${it.dataUrl}" alt=""><button title="Xóa">×</button><div class="fname">${it.name}</div>`;
+    d.querySelector('button').addEventListener('click', () => { const i = files.findIndex(x => x.id === it.id); if (i >= 0) files.splice(i, 1); renderThumbs(); });
+    thumbsEl.appendChild(d);
+  });
+}
+
+// Thu nhỏ ảnh quá lớn trước khi OCR cho nhanh (giữ tỉ lệ, cạnh dài tối đa 2000px)
+function downscale(dataUrl, maxEdge = 2000) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, maxEdge / Math.max(img.width, img.height));
+      if (s >= 1) return resolve(dataUrl);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.92));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function ocrTesseract(dataUrl, onProgress) {
+  const r = await Tesseract.recognize(dataUrl, 'jpn+jpn_vert', {
+    logger: m => { if (m.status === 'recognizing text' && onProgress) onProgress(Math.round(m.progress * 100)); }
+  });
+  return { text: (r.data.text || '').trim(), fields: null };
+}
+
+async function ocrGemini(dataUrl, apiKey) {
+  const small = await downscale(dataUrl, 2000);
+  const base64 = small.split(',')[1];
+  const prompt = 'Đây là ảnh một hóa đơn/bill tiếng Nhật. Hãy đọc TOÀN BỘ chữ trong bill, giữ nguyên tiếng Nhật, giữ nguyên số tiền và ngày tháng. '
+    + 'Trả về đúng 2 phần: (1) toàn bộ văn bản trong bill, giữ thứ tự dòng như trên bill; (2) một khối JSON trong ```json ... ``` với các trường: store (tên cửa hàng), date (ngày trên bill), total (tổng tiền, chỉ lấy số), items (mảng các món: {name, price}). '
+    + 'Nếu trường nào không đọc được thì để null. Không bịa thêm thông tin không có trên bill.';
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }] })
+  });
+  if (!res.ok) throw new Error('Gemini trả lỗi HTTP ' + res.status);
+  const j = await res.json();
+  const out = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!out) throw new Error('Gemini không trả về chữ.');
+  let text = out, fields = null;
+  const m = out.match(/```json\s*([\s\S]*?)```/);
+  if (m) {
+    try { fields = JSON.parse(m[1]); } catch (e) { /* giữ nguyên text */ }
+    text = out.replace(m[0], '').trim();
+  }
+  return { text: text.trim(), fields };
+}
+
+function fieldsTable(fields) {
+  if (!fields) return '';
+  const rows = [];
+  if (fields.store) rows.push(['Cửa hàng', fields.store]);
+  if (fields.date) rows.push(['Ngày', fields.date]);
+  if (fields.total != null) rows.push(['Tổng tiền', String(fields.total)]);
+  if (Array.isArray(fields.items) && fields.items.length) {
+    rows.push(['Món', fields.items.map(it => `${it.name || ''} — ${it.price ?? ''}`).join('<br>')]);
+  }
+  if (!rows.length) return '';
+  return '<table class="fields">' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('') + '</table>';
+}
+
+document.getElementById('runBtn').addEventListener('click', async () => {
+  if (!files.length) { statusEl.textContent = 'Chưa có ảnh bill nào. Hãy thêm ảnh ở bước 1.'; return; }
+  const engine = document.querySelector('input[name="engine"]:checked').value;
+  let apiKey = '';
+  if (engine === 'gemini') {
+    apiKey = document.getElementById('geminiKey').value.trim() || localStorage.getItem(KEY_STORE) || '';
+    if (!apiKey) { statusEl.innerHTML = '<span class="err">Chưa có key Gemini. Dán key AI Studio vào ô ở bước 2 rồi bấm Lưu key (key này giống key bạn đã dán trong app PPTist).</span>'; return; }
+  }
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+  resultsEl.innerHTML = '';
+  for (let i = 0; i < files.length; i++) {
+    const it = files[i];
+    statusEl.textContent = `Đang đọc ${i + 1}/${files.length}: ${it.name}...`;
+    const box = document.createElement('div');
+    box.className = 'result';
+    box.innerHTML = `<header><img src="${it.dataUrl}"><b>${it.name}</b><span class="hint">đang đọc...</span></header><div class="body"><p class="hint">Đang đọc, chờ một chút...</p></div>`;
+    resultsEl.appendChild(box);
+    try {
+      const small = await downscale(it.dataUrl);
+      const r = engine === 'gemini'
+        ? await ocrGemini(small, apiKey)
+        : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
+      const text = r.text || '(không đọc được chữ nào — thử chụp lại rõ hơn hoặc dùng Gemini)';
+      box.querySelector('header span').textContent = engine === 'gemini' ? 'Gemini' : 'Tesseract';
+      box.querySelector('.body').innerHTML =
+        fieldsTable(r.fields) +
+        `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>` +
+        `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button></div>`;
+      box.querySelector('.copyBtn').addEventListener('click', async e => { await navigator.clipboard.writeText(text); e.target.textContent = 'Đã sao chép!'; setTimeout(() => e.target.textContent = 'Sao chép chữ', 1500); });
+      box.querySelector('.dlBtn').addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+        a.download = it.name.replace(/\.[^.]+$/, '') + '.txt';
+        a.click(); URL.revokeObjectURL(a.href);
+      });
+    } catch (err) {
+      box.querySelector('header span').innerHTML = '<span class="err">lỗi</span>';
+      box.querySelector('.body').innerHTML = `<p class="err">Đọc lỗi: ${String(err.message || err)}. Thử lại hoặc đổi sang cách đọc còn lại.</p>`;
+    }
+  }
+  statusEl.innerHTML = '<span class="ok">Xong.</span>';
+  btn.disabled = false;
+});
+</script>
+</body>
+</html>
