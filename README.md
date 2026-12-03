@@ -6,11 +6,15 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
 
 ## Cách dùng
 
-1. Mở app, thêm ảnh bill (bấm chọn, kéo thả, hoặc dán Ctrl+V). Thêm được nhiều ảnh cùng lúc.
+1. Mở app, thêm ảnh bill hoặc file PDF (bấm chọn, kéo thả, hoặc dán Ctrl+V). Thêm được nhiều ảnh cùng lúc; file PDF tự tách thành từng trang, mỗi trang là 1 bill.
 2. Chọn cách đọc:
    - **Miễn phí — Tesseract**: chạy ngay trên máy bạn, không cần key. Đọc chữ in khá tốt; bill mờ, chữ viết tay hoặc bảng phức tạp thì kém chính xác hơn.
    - **Gemini — chính xác hơn**: dùng key Google AI Studio của bạn (giống key đã dùng trong app PPTist). Đọc bảng, chữ dọc và chữ viết tay tốt hơn hẳn. Key chỉ lưu trong trình duyệt của bạn.
 3. Bấm **Đọc tất cả bill**. Mỗi bill cho ra toàn bộ chữ đã đọc + nút sao chép và tải file .txt. Chế độ Gemini còn cho bảng thông tin (tên cửa hàng, ngày, tổng tiền, món).
+
+## Lịch sử
+
+Các bill đã đọc xong tự lưu vào mục **Lịch sử đã đọc** (tối đa 20 bill gần nhất, lưu trong trình duyệt của bạn). Bấm **Xem** để mở lại chữ đã đọc mà không cần đọc lại, bấm **Xóa** để xóa từng bill, hoặc xóa hết lịch sử.
 
 ## Công nghệ
 
