@@ -41,6 +41,16 @@
   table.fields { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 14px; }
   table.fields td { border: 1px solid #e2e8f0; padding: 7px 10px; }
   table.fields td:first-child { background: #f8fafc; font-weight: 600; width: 140px; }
+  .fileBtn { display:inline-block; padding:8px 14px; background:#1a73e8; color:#fff; border-radius:8px; cursor:pointer; font-size:14px; }
+  .fileBtn input { display:none; }
+  select { padding:8px; border:1px solid #ccc; border-radius:8px; font-size:14px; max-width:260px; }
+  .cmpGrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .cmpCol h3 { font-size:14px; margin:0 0 6px; }
+  .cline { padding:3px 6px; font-size:13px; white-space:pre-wrap; word-break:break-word; border-bottom:1px solid #f0f0f0; min-height:20px; }
+  .cline.same { background:#e8f5e9; }
+  .cline.diff { background:#fdecea; }
+  .cline.empty { background:#fafafa; }
+  @media (max-width:640px) { .cmpGrid { grid-template-columns:1fr; } }
   .hint { font-size: 13px; color: #5a6b87; }
   .ok { color: #15803d; } .err { color: #b91c1c; }
 </style>
@@ -81,6 +91,17 @@
     <h2>Lịch sử đã đọc</h2>
     <div id="historyList"><p class="hint">Chưa có bill nào trong lịch sử.</p></div>
     <div class="row" style="margin-top:10px;"><button class="small" id="clearHistoryBtn">Xóa tất cả lịch sử</button></div>
+  </div>
+
+  <div class="card" id="compareCard">
+    <h2>So sánh với Excel</h2>
+    <p class="hint">Tải file Excel đã có text chuẩn của bill lên, chọn bill vừa đọc, rồi bấm So sánh — 2 kết quả hiện song song, dòng nào khác nhau tô đỏ.</p>
+    <div class="row">
+      <label class="fileBtn">Chọn file Excel<input type="file" id="excelInput" accept=".xlsx,.xls,.csv"></label>
+      <select id="compareSelect"></select>
+      <button id="compareBtn">So sánh</button>
+    </div>
+    <div id="compareOut" style="margin-top:12px;"></div>
   </div>
 </main>
 
@@ -235,6 +256,7 @@ function saveHistoryEntry(entry) {
     try { localStorage.setItem(HIST_STORE, JSON.stringify(h)); } catch (e2) { /* bỏ qua */ }
   }
   renderHistory();
+
 }
 function fmtDate(ts) { const d = new Date(ts); return d.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 function renderHistory() {
@@ -279,6 +301,92 @@ document.getElementById('clearHistoryBtn').addEventListener('click', () => {
 });
 renderHistory();
 
+// ---- So sánh song song với Excel (mỗi dòng trên bill = 1 dòng trong Excel) ----
+const ocrResults = [];
+let excelText = '', excelFileName = '';
+function refreshCompareSelect() {
+  const sel = document.getElementById('compareSelect');
+  sel.innerHTML = ocrResults.map((r, i) => `<option value="${i}">${r.name}</option>`).join('');
+}
+document.getElementById('excelInput').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    const lines = [];
+    rows.forEach(r => {
+      const cells = r.map(c => String(c).trim()).filter(Boolean);
+      if (cells.length) lines.push(cells.join(' ')); // 1 hàng Excel = 1 dòng
+    });
+    excelText = lines.join('\n');
+    excelFileName = f.name;
+    statusEl.textContent = 'Đã đọc Excel ' + f.name + ' (' + lines.length + ' dòng). Chọn bill rồi bấm So sánh.';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="err">Không đọc được file Excel: ' + (err.message || err) + '</span>';
+  }
+});
+function normLine(s) { return s.normalize('NFKC').replace(/\s+/g, ' ').trim(); }
+function levenshtein(a, b) {
+  const n = a.length, m = b.length;
+  if (!n) return m; if (!m) return n;
+  let prev = Array.from({ length: m + 1 }, (_, j) => j);
+  for (let i = 1; i <= n; i++) {
+    const cur = [i];
+    for (let j = 1; j <= m; j++) cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[m];
+}
+function lineDiff(aLines, bLines) {
+  const n = aLines.length, m = bLines.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = normLine(aLines[i]) === normLine(bLines[j]) ? dp[i+1][j+1] + 1 : Math.max(dp[i+1][j], dp[i][j+1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (normLine(aLines[i]) === normLine(bLines[j])) { ops.push({ t: 'same', a: aLines[i], b: bLines[j] }); i++; j++; }
+    else if (dp[i+1][j] >= dp[i][j+1]) { ops.push({ t: 'del', a: aLines[i] }); i++; }
+    else { ops.push({ t: 'add', b: bLines[j] }); j++; }
+  }
+  while (i < n) { ops.push({ t: 'del', a: aLines[i] }); i++; }
+  while (j < m) { ops.push({ t: 'add', b: bLines[j] }); j++; }
+  const merged = []; // gộp cặp del+add kề nhau thành change để 2 cột đối chiếu trực quan
+  for (let k = 0; k < ops.length; k++) {
+    if (ops[k].t === 'del' && ops[k+1] && ops[k+1].t === 'add') { merged.push({ t: 'change', a: ops[k].a, b: ops[k+1].b }); k++; }
+    else merged.push(ops[k]);
+  }
+  return merged;
+}
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+document.getElementById('compareBtn').addEventListener('click', () => {
+  const out = document.getElementById('compareOut');
+  if (!excelText) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
+  if (!ocrResults.length) { out.innerHTML = '<p class="err">Chưa có bill nào được đọc — đọc bill trước rồi so sánh.</p>'; return; }
+  const r = ocrResults[+document.getElementById('compareSelect').value || 0];
+  const aLines = excelText.split('\n').map(s => s.trim()).filter(Boolean);
+  const bLines = r.text.split('\n').map(s => s.trim()).filter(Boolean);
+  const ops = lineDiff(aLines, bLines);
+  const sameCount = ops.filter(o => o.t === 'same').length;
+  const total = Math.max(aLines.length, bLines.length) || 1;
+  const aJoin = aLines.join('\n'), bJoin = bLines.join('\n');
+  const sim = Math.max(aJoin.length, bJoin.length) <= 3000
+    ? (1 - levenshtein(aJoin, bJoin) / Math.max(aJoin.length, bJoin.length)) * 100
+    : (sameCount / total) * 100;
+  const col = which => ops.map(o => {
+    if (o.t === 'same') return `<div class="cline same">${esc(which === 'a' ? o.a : o.b)}</div>`;
+    if (o.t === 'change') return `<div class="cline diff">${esc(which === 'a' ? o.a : o.b)}</div>`;
+    if (o.t === 'del') return which === 'a' ? `<div class="cline diff">${esc(o.a)}</div>` : `<div class="cline empty">&nbsp;</div>`;
+    return which === 'b' ? `<div class="cline diff">${esc(o.b)}</div>` : `<div class="cline empty">&nbsp;</div>`;
+  }).join('');
+  out.innerHTML = `<p><b>Độ giống nhau: ${sim.toFixed(1)}%</b> — ${sameCount}/${total} dòng khớp · ${ops.filter(o => o.t !== 'same').length} dòng khác nhau</p>` +
+    `<div class="cmpGrid"><div class="cmpCol"><h3>Text chuẩn (Excel — ${esc(excelFileName)})</h3>${col('a')}</div>` +
+    `<div class="cmpCol"><h3>Text app đọc được (${esc(r.name)})</h3>${col('b')}</div></div>`;
+});
+
 document.getElementById('runBtn').addEventListener('click', async () => {
   if (!files.length) { statusEl.textContent = 'Chưa có ảnh bill nào. Hãy thêm ảnh ở bước 1.'; return; }
   const engine = document.querySelector('input[name="engine"]:checked').value;
@@ -317,6 +425,8 @@ document.getElementById('runBtn').addEventListener('click', async () => {
       });
       const thumb = await downscale(it.dataUrl, 160);
       saveHistoryEntry({ id: it.id + '-' + Date.now(), name: it.name, date: Date.now(), engine, text, fields: r.fields, thumb });
+      ocrResults.push({ id: it.id, name: it.name, text });
+      refreshCompareSelect();
     } catch (err) {
       box.querySelector('header span').innerHTML = '<span class="err">lỗi</span>';
       box.querySelector('.body').innerHTML = `<p class="err">Đọc lỗi: ${String(err.message || err)}. Thử lại hoặc đổi sang cách đọc còn lại.</p>`;

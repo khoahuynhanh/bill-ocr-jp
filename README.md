@@ -16,6 +16,10 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
 
 Các bill đã đọc xong tự lưu vào mục **Lịch sử đã đọc** (tối đa 20 bill gần nhất, lưu trong trình duyệt của bạn). Bấm **Xem** để mở lại chữ đã đọc mà không cần đọc lại, bấm **Xóa** để xóa từng bill, hoặc xóa hết lịch sử.
 
+## So sánh với Excel
+
+Mục **So sánh với Excel** dùng để kiểm tra độ chính xác của OCR: tải file Excel đã có text chuẩn của bill lên (mỗi dòng trên bill là 1 dòng trong Excel), chọn bill vừa đọc, bấm **So sánh**. Hai kết quả hiện song song 2 cột: dòng nào khớp tô xanh, dòng nào khác nhau tô đỏ, kèm % giống nhau và số dòng khớp/khác.
+
 ## Công nghệ
 
 - Trang web tĩnh duy nhất (`index.html`), không có backend.
