@@ -59,6 +59,8 @@
   .cline.same { background:#e8f5e9; }
   .cline.diff { background:#fdecea; }
   .cline.empty { background:#fafafa; }
+  .rnum { display: inline-block; background: #e2e8f0; color: #334155; font-size: 11px; font-weight: bold; border-radius: 4px; padding: 1px 5px; margin-right: 4px; }
+  .diffMark { background: #fde047; color: #7c2d12; border-radius: 3px; padding: 0 1px; font-weight: bold; }
   @media (max-width:640px) { .cmpGrid { grid-template-columns:1fr; } }
   .hint { font-size: 13px; color: #5a6b87; }
   .ok { color: #15803d; } .err { color: #b91c1c; }
@@ -726,6 +728,36 @@ function lineDiff(aLines, bLines) {
   return merged;
 }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+// So sánh từng ký tự 2 chuỗi, trả về [htmlA, htmlB] — ký tự chỉ có ở một bên được bôi vàng.
+// Khoảng trắng (nửa/full-width) trong phần khác hiện thành ␣ để nhìn thấy được.
+function charDiffHtml(a, b) {
+  a = String(a ?? ''); b = String(b ?? '');
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const segA = [], segB = [];
+  let i = 0, j = 0;
+  function push(segs, ch, diff) {
+    const last = segs[segs.length - 1];
+    if (last && last.diff === diff) last.text += ch;
+    else segs.push({ text: ch, diff });
+  }
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { push(segA, a[i], false); push(segB, b[j], false); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { push(segA, a[i], true); i++; }
+    else { push(segB, b[j], true); j++; }
+  }
+  while (i < n) { push(segA, a[i], true); i++; }
+  while (j < m) { push(segB, b[j], true); j++; }
+  const render = segs => segs.map(s => s.diff
+    ? '<mark class="diffMark">' + esc(s.text.replace(/[ 　]/g, '␣')) + '</mark>'
+    : esc(s.text)).join('');
+  let hA = render(segA), hB = render(segB);
+  if (!hA) hA = '<mark class="diffMark">∅</mark>';
+  if (!hB) hB = '<mark class="diffMark">∅</mark>';
+  return [hA, hB];
+}
 // ---- So sánh cột AIOCR với cột 正解データ trong sheet chi tiết (tab 3) ----
 function normCell(s) {
   let t = String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -785,9 +817,15 @@ function runColumnCompare(wb, out, billName) {
     const ok = normCell(j.a) === normCell(j.b);
     if (ok) same++;
     const cls = ok ? 'same' : 'diff';
-    const label = j.item ? esc(j.item) + ' — ' : '';
-    left.push(`<div class="cline ${cls}">${label}${esc(String(j.a)) || '&nbsp;'}</div>`);
-    right.push(`<div class="cline ${cls}">${label}${esc(String(j.b)) || '&nbsp;'}</div>`);
+    const label = `<span class="rnum">Dòng ${j.row + 1}</span>` + (j.item ? esc(j.item) + ' — ' : '');
+    if (ok) {
+      left.push(`<div class="cline ${cls}">${label}${esc(String(j.a)) || '&nbsp;'}</div>`);
+      right.push(`<div class="cline ${cls}">${label}${esc(String(j.b)) || '&nbsp;'}</div>`);
+    } else {
+      const [hA, hB] = charDiffHtml(j.a, j.b);
+      left.push(`<div class="cline ${cls}">${label}${hA}</div>`);
+      right.push(`<div class="cline ${cls}">${label}${hB}</div>`);
+    }
   });
   const pct = (same / jobs.length * 100).toFixed(1);
   out.innerHTML = `<p><b>Khớp ${same}/${jobs.length} hàng (${pct}%)</b> — so cột AIOCR với cột 正解データ trong sheet "${esc(found.name)}"${filteredNote}</p>` +

@@ -43,6 +43,8 @@ Mục **So sánh với Excel** có 3 tab, cách hiển thị kết quả giống
 - **So sánh với bản dịch của app** (tab cũ): so cột **AIOCR** trong file Excel gốc với bản dịch của app — tức cột **正解データ** sau khi đã điền kết quả OCR (tab Điền kết quả). Chỉ so các hàng của bill đang chọn trong ô thả xuống (theo cột ファイル); nếu tên file không khớp thì so hết các hàng.
 - **So sánh cột trong Excel** (tab mới): chỉ cần tải 1 file Excel chuẩn lên rồi bấm **So sánh** — app lấy nội dung có sẵn ở cột **AIOCR** và cột **正解データ** trong sheet chi tiết (tab 3, vd ファイルよりの明細結果 / ファイルよりの結果) so với nhau từng hàng, không cần chọn bill, không liên quan đến bản đã điền. Hai tab này khác nhau ở cột 正解データ: tab cũ dùng cột 正解データ đã điền bản dịch của app, tab mới dùng cột 正解データ gốc có sẵn trong file.
 
+Mỗi hàng kết quả hiện **số dòng trong Excel** (nhãn "Dòng N") để tra cứu đúng dòng trong file; hàng nào lệch thì **ký tự khác nhau được bôi vàng** ở cả 2 cột (so từng ký tự), khoảng trắng lệch hiện thành ␣, bên trống hiện ∅ — kể cả khi 2 ô nhìn giống nhau vẫn thấy được chỗ lệch.
+
 App tìm 2 cột theo tên nên file nào cũng đúng vị trí — file FA3150 thì 2 cột này ở G/H, file 出納帳 thì ở D/E; tên cột hiện trên đầu mỗi cột kết quả. So sánh có chuẩn hóa trước: bỏ khoảng trắng thừa, "331, 200" = "331,200", "-" tính là ô trống.
 
 Đã kiểm thật (04/12): file giả lập đúng mẫu FA3150 (7 hàng: khớp 5 — '331, 200' vs '331,200' tính là khớp, '-' vs ô trống tính là khớp; lệch 2 — 'R 5.' vs 'R5.1', '7' vs trống) và file giả lập đúng mẫu 出納帳 (6 hàng: khớp 4, lệch 2 — 山本農園 vs 出本農園, 1 vs 2). Tab mới kiểm riêng: cùng 1 file, tab cũ sau khi điền 'R 5.' vào cột 正解データ thì khớp 5/7, tab mới so với cột 正解データ gốc thì khớp 4/7 — lệch đúng ở hàng 取得年月; bản gốc không bị ảnh hưởng khi điền vào bản chính.
