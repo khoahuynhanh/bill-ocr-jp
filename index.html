@@ -112,7 +112,7 @@
     <div class="tabs">
       <button class="tabBtn active" data-tab="compareAppTab">So sánh với bản dịch của app</button>
       <button class="tabBtn" data-tab="compareColsTab">So sánh cột trong Excel</button>
-      <button class="tabBtn" data-tab="fillTab">Điền kết quả OCR vào cột E</button>
+      <button class="tabBtn" data-tab="fillTab">Điền kết quả OCR vào cột 正解データ</button>
     </div>
     <div class="tabPanel" id="compareAppTab">
       <p class="hint">So cột AIOCR trong file Excel gốc với bản dịch của app (cột 正解データ sau khi đã điền kết quả OCR) — từng hàng, hàng nào khác nhau tô đỏ, kèm % khớp.</p>
@@ -128,10 +128,10 @@
       <div id="compareColsOut" style="margin-top:12px;"></div>
     </div>
     <div class="tabPanel" id="fillTab" style="display:none;">
-      <p class="hint">Điền kết quả OCR vào file Excel: chọn bill đã đọc trong ô dưới rồi bấm "Điền kết quả OCR vào cột E" — kết quả dán vào cột E (正解データ) của sheet ファイルよりの結果, căn hàng theo cột D (AIOCR) đã có sẵn kết quả.</p>
+      <p class="hint">Điền kết quả OCR vào file Excel: chọn bill đã đọc trong ô dưới rồi bấm "Điền kết quả OCR vào cột 正解データ" — kết quả dán vào cột 正解データ của sheet ファイルよりの結果, căn hàng theo cột AIOCR đã có sẵn kết quả.</p>
       <div class="row">
         <select id="fillSelect"></select>
-        <button id="fillExcelBtn">Điền kết quả OCR vào cột E</button>
+        <button id="fillExcelBtn">Điền kết quả OCR vào cột 正解データ</button>
       </div>
       <div id="fillOut" style="margin-top:12px;"></div>
     </div>
@@ -650,7 +650,7 @@ document.getElementById('clearPageBtn').addEventListener('click', () => {
   resultsEl.innerHTML = '';
   ocrResults.length = 0;
   refreshCompareSelect();
-  excelText = ''; excelFileName = ''; excelWb = null; excelWbOrig = null;
+  excelText = ''; excelFileName = ''; excelWb = null; excelWbOrig = null; excelBuf = null;
   document.getElementById('excelInput').value = '';
   document.getElementById('compareOut').innerHTML = '';
   document.getElementById('compareColsOut').innerHTML = '';
@@ -661,7 +661,7 @@ renderHistory();
 
 // ---- So sánh song song với Excel (mỗi dòng trên bill = 1 dòng trong Excel) ----
 const ocrResults = [];
-let excelText = '', excelFileName = '', excelWb = null, excelWbOrig = null;
+let excelText = '', excelFileName = '', excelWb = null, excelWbOrig = null, excelBuf = null;
 function refreshCompareSelect() {
   const html = ocrResults.map((r, i) => `<option value="${i}">${r.name}</option>`).join('');
   const sel = document.getElementById('compareSelect');
@@ -675,6 +675,7 @@ document.getElementById('excelInput').addEventListener('change', async e => {
   try {
     const buf = await f.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
+    excelBuf = buf; // giữ bytes gốc để bước điền vá trực tiếp (giữ nguyên định dạng)
     excelWb = wb; // giữ nguyên workbook để điền kết quả OCR vào rồi tải về
     excelWbOrig = XLSX.read(buf.slice(0), { type: 'array' }); // bản gốc chưa điền — tab "So sánh cột trong Excel" dùng bản này
     const ws = wb.Sheets[wb.SheetNames[0]];
@@ -793,7 +794,7 @@ function runColumnCompare(wb, out, billName) {
     `<div class="cmpGrid"><div class="cmpCol"><h3>AIOCR (cột ${colLetter(cAi)})</h3>${left.join('')}</div>` +
     `<div class="cmpCol"><h3>正解データ (cột ${colLetter(cAns)})</h3>${right.join('')}</div></div>`;
 }
-// Tab "So sánh với bản dịch của app": AIOCR gốc vs cột E đã điền bản dịch của app
+// Tab "So sánh với bản dịch của app": AIOCR gốc vs cột 正解データ đã điền bản dịch của app
 document.getElementById('compareBtn').addEventListener('click', () => {
   const out = document.getElementById('compareOut');
   if (!excelWb) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
@@ -812,9 +813,9 @@ document.querySelectorAll('#compareCard .tabBtn').forEach(b => b.addEventListene
   document.querySelectorAll('#compareCard .tabPanel').forEach(p => p.style.display = p.id === b.dataset.tab ? '' : 'none');
 }));
 
-// ---- Điền kết quả OCR vào cột E (正解データ) của sheet ファイルよりの結果 ----
-// Cột D (AIOCR) lúc nào cũng có sẵn kết quả — dùng làm căn hàng: chỉ điền những
-// hàng có tên trường ở cột 項目 và đã có giá trị ở cột D.
+// ---- Điền kết quả OCR vào cột 正解データ của sheet ファイルよりの結果 ----
+// Cột AIOCR lúc nào cũng có sẵn kết quả — dùng làm căn hàng: chỉ điền những
+// hàng có tên trường ở cột 項目 và đã có giá trị ở cột AIOCR.
 async function ocrFieldsGemini(dataUrl, apiKey, fields) {
   const small = await downscale(dataUrl, 2000);
   const base64 = small.split(',')[1];
@@ -859,6 +860,164 @@ function findResultSheet(wb) {
   }
   return null;
 }
+// ---- Vá file Excel gốc: chỉ đổi giá trị các ô cần điền, giữ nguyên mọi định dạng ----
+// SheetJS ghi lại toàn bộ file sẽ làm mất màu tiêu đề, độ rộng cột... nên bước điền
+// sửa trực tiếp file .xlsx gốc (zip/xml): chỉ thay các ô ở cột 正解データ, mọi phần khác giữ nguyên.
+const SSML = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+let jszipPromise = null;
+function loadJSZip() {
+  if (window.JSZip) return Promise.resolve();
+  if (!jszipPromise) {
+    jszipPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Không tải được thư viện JSZip'));
+      document.head.appendChild(s);
+    });
+  }
+  return jszipPromise;
+}
+function colIdxFromRef(ref) { const m = /^([A-Z]+)/.exec(ref || ''); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
+function parseXml(str) { return new DOMParser().parseFromString(str, 'text/xml'); }
+function xmlOut(doc) { return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + new XMLSerializer().serializeToString(doc); }
+// edits: [{row, col, value, field}] — row/col tính từ 0. Trả về {buf, skipped} (skipped: các ô có công thức nên không đụng vào).
+async function patchExcelValues(buf, sheetName, edits) {
+  await loadJSZip();
+  const zip = await JSZip.loadAsync(buf);
+  // 1. tên sheet -> file sheet xml (qua workbook.xml + rels)
+  const wbDoc = parseXml(await zip.file('xl/workbook.xml').async('string'));
+  let rId = null;
+  const sheets = wbDoc.getElementsByTagName('sheet');
+  for (let i = 0; i < sheets.length; i++) {
+    if (sheets[i].getAttribute('name') === sheetName) {
+      const attrs = sheets[i].attributes;
+      for (let k = 0; k < attrs.length; k++) if (attrs[k].localName === 'id' && /^rId/.test(attrs[k].value)) { rId = attrs[k].value; break; }
+      break;
+    }
+  }
+  if (!rId) throw new Error('Không tìm thấy sheet "' + sheetName + '" trong file gốc.');
+  const relsDoc = parseXml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  let target = null;
+  const rels = relsDoc.getElementsByTagName('Relationship');
+  for (let i = 0; i < rels.length; i++) if (rels[i].getAttribute('Id') === rId) { target = rels[i].getAttribute('Target'); break; }
+  if (!target) throw new Error('Không tìm thấy file của sheet "' + sheetName + '".');
+  const t = target.replace(/^\//, '');
+  const sheetPath = t.startsWith('xl/') ? t : 'xl/' + t;
+  // 2. sharedStrings (nếu có) — chuỗi ghi vào đây để file giữ đúng kiểu lưu trữ gốc
+  let sstDoc = null;
+  const sstMap = new Map();
+  let sstCount = 0, sstUnique = 0, sstHasCount = false, sstHasUnique = false;
+  const sstFile = zip.file('xl/sharedStrings.xml');
+  if (sstFile) {
+    sstDoc = parseXml(await sstFile.async('string'));
+    const sst = sstDoc.documentElement;
+    sstHasCount = sst.hasAttribute('count'); sstHasUnique = sst.hasAttribute('uniqueCount');
+    sstCount = +(sst.getAttribute('count') || 0); sstUnique = +(sst.getAttribute('uniqueCount') || 0);
+    const sis = sstDoc.getElementsByTagName('si');
+    for (let i = 0; i < sis.length; i++) if (!sstMap.has(sis[i].textContent)) sstMap.set(sis[i].textContent, i);
+  }
+  function sharedIndex(str) {
+    if (sstMap.has(str)) { sstCount++; return sstMap.get(str); }
+    const idx = sstDoc.getElementsByTagName('si').length;
+    const si = sstDoc.createElementNS(SSML, 'si');
+    const tt = sstDoc.createElementNS(SSML, 't');
+    if (/^\s|\s$/.test(str)) tt.setAttribute('xml:space', 'preserve');
+    tt.textContent = str;
+    si.appendChild(tt);
+    sstDoc.documentElement.appendChild(si);
+    sstMap.set(str, idx); sstCount++; sstUnique++;
+    return idx;
+  }
+  // 3. sheet xml — chỉ thay nội dung các ô cần điền, giữ nguyên thuộc tính s (kiểu/màu) của ô
+  const doc = parseXml(await zip.file(sheetPath).async('string'));
+  const sheetData = doc.getElementsByTagName('sheetData')[0];
+  const rows = doc.getElementsByTagName('row');
+  const rowByNum = new Map();
+  for (let i = 0; i < rows.length; i++) rowByNum.set(+(rows[i].getAttribute('r') || 0), rows[i]);
+  function cellOf(rowEl, col) {
+    const cells = rowEl.getElementsByTagName('c');
+    for (let i = 0; i < cells.length; i++) if (colIdxFromRef(cells[i].getAttribute('r') || '') === col) return cells[i];
+    return null;
+  }
+  function styleOf(rowNum, col) {
+    const rowEl = rowByNum.get(rowNum);
+    if (rowEl) { const d = cellOf(rowEl, col); if (d && d.getAttribute('s')) return d.getAttribute('s'); }
+    return null;
+  }
+  const skipped = [];
+  for (const e of edits) {
+    const rowNum = e.row + 1, ref = colLetter(e.col) + rowNum;
+    let rowEl = rowByNum.get(rowNum);
+    if (!rowEl) {
+      rowEl = doc.createElementNS(SSML, 'row');
+      rowEl.setAttribute('r', String(rowNum));
+      let placed = false;
+      for (let i = 0; i < rows.length; i++) {
+        if (+(rows[i].getAttribute('r') || 0) > rowNum) { sheetData.insertBefore(rowEl, rows[i]); placed = true; break; }
+      }
+      if (!placed) sheetData.appendChild(rowEl);
+      rowByNum.set(rowNum, rowEl);
+    }
+    let cell = cellOf(rowEl, e.col);
+    if (cell && cell.getElementsByTagName('f').length) { skipped.push(e); continue; } // ô có công thức: không đụng vào
+    const oldT = cell ? (cell.getAttribute('t') || '') : '';
+    const isNum = /^-?\d+(\.\d+)?$/.test(String(e.value).trim());
+    const useNum = (oldT === 's' || oldT === 'str' || oldT === 'inlineStr') ? false : isNum;
+    if (!cell) {
+      cell = doc.createElementNS(SSML, 'c');
+      cell.setAttribute('r', ref);
+      let s = styleOf(rowNum, e.col - 1); // lấy kiểu của ô bên trái cùng hàng
+      if (!s) for (let rr = rowNum - 1; rr >= 1 && !s; rr--) s = styleOf(rr, e.col); // không có thì lấy ô E hàng trên
+      if (s) cell.setAttribute('s', s);
+      const cells = rowEl.getElementsByTagName('c');
+      let placed = false;
+      for (let i = 0; i < cells.length; i++) {
+        if (colIdxFromRef(cells[i].getAttribute('r') || '') > e.col) { rowEl.insertBefore(cell, cells[i]); placed = true; break; }
+      }
+      if (!placed) rowEl.appendChild(cell);
+    }
+    while (cell.firstChild) cell.removeChild(cell.firstChild);
+    if (useNum) {
+      cell.removeAttribute('t');
+      const v = doc.createElementNS(SSML, 'v');
+      v.textContent = String(e.value).trim();
+      cell.appendChild(v);
+    } else if (sstDoc) {
+      cell.setAttribute('t', 's');
+      const v = doc.createElementNS(SSML, 'v');
+      v.textContent = String(sharedIndex(String(e.value)));
+      cell.appendChild(v);
+    } else {
+      cell.setAttribute('t', 'inlineStr');
+      const is = doc.createElementNS(SSML, 'is');
+      const tt = doc.createElementNS(SSML, 't');
+      if (/^\s|\s$/.test(String(e.value))) tt.setAttribute('xml:space', 'preserve');
+      tt.textContent = String(e.value);
+      is.appendChild(tt);
+      cell.appendChild(is);
+    }
+  }
+  // 4. cập nhật dimension nếu ô mới vượt ra ngoài vùng cũ
+  const dim = doc.getElementsByTagName('dimension')[0];
+  if (dim) {
+    const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(dim.getAttribute('ref') || '');
+    if (m) {
+      let maxR = +m[4], maxC = colIdxFromRef(m[3]);
+      for (const e of edits) { maxR = Math.max(maxR, e.row + 1); maxC = Math.max(maxC, e.col); }
+      dim.setAttribute('ref', m[1] + m[2] + ':' + colLetter(maxC) + maxR);
+    }
+  }
+  zip.file(sheetPath, xmlOut(doc));
+  if (sstDoc) {
+    const sst = sstDoc.documentElement;
+    if (sstHasCount) sst.setAttribute('count', String(sstCount));
+    if (sstHasUnique) sst.setAttribute('uniqueCount', String(sstUnique));
+    zip.file('xl/sharedStrings.xml', xmlOut(sstDoc));
+  }
+  const outBuf = await zip.generateAsync({ type: 'arraybuffer', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return { buf: outBuf, skipped };
+}
 document.getElementById('fillExcelBtn').addEventListener('click', async () => {
   const out = document.getElementById('fillOut');
   if (!excelWb) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
@@ -880,7 +1039,7 @@ document.getElementById('fillExcelBtn').addEventListener('click', async () => {
     const dVal = String(rows[i][cAi] || '').trim();
     if (field && dVal) jobs.push({ row: i, field });
   }
-  if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào có đủ tên trường (cột 項目) + kết quả sẵn ở cột D.</p>'; return; }
+  if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào có đủ tên trường (cột 項目) + kết quả sẵn ở cột AIOCR.</p>'; return; }
   out.innerHTML = '<p class="hint">Đang đọc giá trị cho ' + jobs.length + ' trường từ "' + esc(r.name) + '"...</p>';
   let values = {};
   try {
@@ -895,17 +1054,44 @@ document.getElementById('fillExcelBtn').addEventListener('click', async () => {
     out.innerHTML = '<p class="err">Đọc trường lỗi: ' + esc(String(err.message || err)) + '</p>';
     return;
   }
-  let filled = 0;
+  const edits = [];
   const missing = [];
   jobs.forEach(j => {
     let v = String(values[j.field] ?? '').trim();
     if (j.field === '年月日') { const dm = v.match(/^(\d{1,2})\/(\d{1,2})$/); if (dm) v = dm[1].padStart(2, '0') + '/' + dm[2].padStart(2, '0'); } // 8/1 -> 08/01
-    if (v) { XLSX.utils.sheet_add_aoa(found.ws, [[v]], { origin: { r: j.row, c: cAns } }); filled++; }
+    if (v) edits.push({ row: j.row, col: cAns, value: v, field: j.field });
     else missing.push(j.field);
   });
+  if (!edits.length) { out.innerHTML = '<p class="err">Không đọc được trường nào — không có gì để điền.</p>'; return; }
   const outName = excelFileName.replace(/\.xlsx?$/i, '').replace(/\.csv$/i, '') + '_da-dien-ocr.xlsx';
-  XLSX.writeFile(excelWb, outName);
-  out.innerHTML = `<p><span class="ok">Đã điền ${filled}/${jobs.length} ô vào cột E (sheet "${esc(found.name)}").</span> File đã tải về: <b>${esc(outName)}</b>${missing.length ? '<br>Trường không đọc được (để trống): ' + missing.map(esc).join(', ') : ''}</p>`;
+  let skippedFields = [];
+  let note = ' — giữ nguyên định dạng gốc, chỉ thay các ô ở cột 正解データ.';
+  if (/\.xlsx$/i.test(excelFileName)) {
+    // vá trực tiếp file gốc để giữ nguyên màu, độ rộng cột, bộ lọc...
+    let patched;
+    try {
+      patched = await patchExcelValues(excelBuf, found.name, edits);
+      skippedFields = patched.skipped.map(s => s.field).filter(Boolean);
+    } catch (err) {
+      out.innerHTML = '<p class="err">Điền vào file lỗi: ' + esc(String(err.message || err)) + '</p>';
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([patched.buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = outName;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    // cập nhật bản đang sửa để tab "So sánh với bản dịch của app" thấy giá trị mới; bản gốc (tab 2) giữ nguyên
+    excelBuf = patched.buf;
+    excelWb = XLSX.read(excelBuf, { type: 'array' });
+  } else {
+    // .csv/.xls không vá được bằng zip — ghi lại bằng SheetJS như trước (không có định dạng để giữ)
+    edits.forEach(e => XLSX.utils.sheet_add_aoa(found.ws, [[e.value]], { origin: { r: e.row, c: e.col } }));
+    XLSX.writeFile(excelWb, outName);
+    note = '';
+  }
+  const filled = edits.length - skippedFields.length;
+  out.innerHTML = `<p><span class="ok">Đã điền ${filled}/${jobs.length} ô vào cột 正解データ (sheet "${esc(found.name)}").</span> File đã tải về: <b>${esc(outName)}</b>${note}${missing.length ? '<br>Trường không đọc được (để trống): ' + missing.map(esc).join(', ') : ''}${skippedFields.length ? '<br>Không điền được (ô có công thức): ' + skippedFields.map(esc).join(', ') : ''}</p>`;
 });
 
 document.getElementById('runBtn').addEventListener('click', async () => {
