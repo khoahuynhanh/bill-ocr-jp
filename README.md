@@ -12,6 +12,10 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
    - **Gemini — chính xác hơn**: dùng key Google AI Studio của bạn (giống key đã dùng trong app PPTist). Đọc bảng, chữ dọc và chữ viết tay tốt hơn hẳn. Key chỉ lưu trong trình duyệt của bạn.
 3. Bấm **Đọc tất cả bill**. Mỗi bill cho ra toàn bộ chữ đã đọc + nút sao chép và tải file .txt. Chế độ Gemini còn cho bảng thông tin (tên cửa hàng, ngày, tổng tiền, món).
 
+## Xuất Excel
+
+Mỗi kết quả có nút **Tải file Excel**: file .xlsx xếp đúng hàng đúng cột như bảng mẫu — hàng Ngày, hàng Tổng tiền, rồi mỗi món 1 hàng dạng "tên món — giá" (cột đầu là nhãn Ngày/Tổng tiền/Món, cột sau là giá trị). Chế độ Gemini dùng thẳng thông tin đã tách; chế độ Tesseract thì app tự tách Ngày/Tổng tiền/Món từ chữ đọc được (bỏ các dòng tiền phụ như 項目總計, 加一服務費, 現金, 找回). Trước khi tải, bảng này hiện ngay trong kết quả để bạn xem trước.
+
 ## Lịch sử
 
 Các bill đã đọc xong tự lưu vào mục **Lịch sử đã đọc** (tối đa 20 bill gần nhất, lưu trong trình duyệt của bạn). Bấm **Xem** để mở lại chữ đã đọc mà không cần đọc lại, bấm **Xóa** để xóa từng bill, hoặc xóa hết lịch sử.

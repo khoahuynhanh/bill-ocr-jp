@@ -242,6 +242,74 @@ function fieldsTable(fields) {
   return '<table class="fields">' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('') + '</table>';
 }
 
+// ---- Xuất Excel: xếp thành bảng Ngày / Tổng tiền / Món (1 món = 1 hàng) ----
+function fmtPriceNum(n) {
+  if (n == null || isNaN(n)) return '';
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+function numOrNull(v) {
+  if (v == null) return null;
+  const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ''));
+  return isNaN(n) ? null : n;
+}
+// Tách Ngày / Tổng tiền / Món từ chữ thô (dùng khi đọc bằng Tesseract, không có fields)
+function parseBillText(text) {
+  const lines = text.split('\n').map(s => s.trim()).filter(Boolean);
+  let date = '';
+  let total = null;
+  const items = [];
+  for (const ln of lines) {
+    const m = ln.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+    if (m) { date = m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0'); break; }
+  }
+  for (const ln of lines) {
+    if (/^(項目總計|加一服務費|現金|找回|找續|找零|小計)/.test(ln)) continue; // các dòng tiền phụ, không phải món
+    const tm = ln.match(/(?:總計|合計|总计)\s*[:：]?\s*\$?\s*([\d,]+(?:\.\d+)?)/);
+    if (tm) { total = parseFloat(tm[1].replace(/,/g, '')); continue; }
+    const m = ln.match(/^(.*?)\s+(\d+)\s+\$?\s*([\d,]+(?:\.\d+)?)\s*$/) || ln.match(/^(.*?)\s+\$([\d,]+(?:\.\d+)?)\s*$/);
+    if (!m) continue;
+    const name = m[1].trim();
+    if (!name) continue;
+    if (/^(GKK|The Whole|Mong Kok|Tel|檯號|桌號|單號|日期|人數|開單|收銀|服務員|店名|地址|電話|重印)/.test(name)) continue;
+    const price = parseFloat((m[3] !== undefined ? m[3] : m[2]).replace(/,/g, ''));
+    if (isNaN(price)) continue;
+    items.push({ name, price });
+  }
+  return { date, total, items };
+}
+// Hàng/cột đúng như file Excel mẫu: [Ngày, ...] [Tổng tiền, ...] [Món, tên — giá] ...
+function billRows(text, fields) {
+  let date = fields && fields.date ? String(fields.date).trim() : '';
+  let total = fields ? numOrNull(fields.total) : null;
+  let items = fields && Array.isArray(fields.items)
+    ? fields.items.map(it => ({ name: String(it.name || '').trim(), price: numOrNull(it.price) })).filter(it => it.name)
+    : [];
+  if ((!date && total == null) || !items.length) {
+    const p = parseBillText(text || '');
+    if (!date) date = p.date;
+    if (total == null) total = p.total;
+    if (!items.length) items = p.items;
+  }
+  const rows = [];
+  if (date) rows.push(['Ngày', date]);
+  if (total != null) rows.push(['Tổng tiền', total]);
+  items.forEach((it, i) => rows.push([i === 0 ? 'Món' : '', (it.name || '') + ' — ' + fmtPriceNum(it.price)]));
+  return rows;
+}
+function billPreviewTable(rows) {
+  if (!rows.length) return '';
+  return '<table class="fields">' + rows.map(r => `<tr><td>${r[0]}</td><td>${typeof r[1] === 'number' ? r[1] : String(r[1]).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</td></tr>`).join('') + '</table>';
+}
+function downloadBillExcel(name, text, fields) {
+  const rows = billRows(text, fields);
+  if (!rows.length) { statusEl.innerHTML = '<span class="err">Không tách được Ngày/Tổng tiền/Món từ bill này nên chưa xuất Excel được.</span>'; return; }
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 12 }, { wch: 52 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Bill');
+  XLSX.writeFile(wb, name.replace(/\.[^.]+$/, '') + '.xlsx');
+}
+
 // ---- Lịch sử đã đọc (lưu trong trình duyệt, tối đa 20 bill gần nhất) ----
 const HIST_STORE = 'billocr_history_v1';
 const HIST_MAX = 20;
@@ -284,8 +352,9 @@ function showStoredResult(en) {
   box.className = 'result';
   box.innerHTML = `<header>${en.thumb ? `<img src="${en.thumb}">` : ''}<b>${en.name}</b><span class="hint">${fmtDate(en.date)} · ${en.engine === 'gemini' ? 'Gemini' : 'Tesseract'} (lịch sử)</span></header><div class="body">` +
     fieldsTable(en.fields) +
+    (en.fields ? '' : billPreviewTable(billRows(text, en.fields))) +
     `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>` +
-    `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button></div></div>`;
+    `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div></div>`;
   box.querySelector('.copyBtn').addEventListener('click', async e => { await navigator.clipboard.writeText(text); e.target.textContent = 'Đã sao chép!'; setTimeout(() => e.target.textContent = 'Sao chép chữ', 1500); });
   box.querySelector('.dlBtn').addEventListener('click', () => {
     const a = document.createElement('a');
@@ -293,6 +362,7 @@ function showStoredResult(en) {
     a.download = en.name.replace(/\.[^.]+$/, '') + '.txt';
     a.click(); URL.revokeObjectURL(a.href);
   });
+  box.querySelector('.xlsBtn').addEventListener('click', () => downloadBillExcel(en.name, text, en.fields));
   resultsEl.prepend(box);
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -412,10 +482,12 @@ document.getElementById('runBtn').addEventListener('click', async () => {
         : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
       const text = r.text || '(không đọc được chữ nào — thử chụp lại rõ hơn hoặc dùng Gemini)';
       box.querySelector('header span').textContent = engine === 'gemini' ? 'Gemini' : 'Tesseract';
+      const xlsRows = billRows(text, r.fields);
       box.querySelector('.body').innerHTML =
         fieldsTable(r.fields) +
+        (r.fields ? '' : billPreviewTable(xlsRows)) +
         `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>` +
-        `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button></div>`;
+        `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
       box.querySelector('.copyBtn').addEventListener('click', async e => { await navigator.clipboard.writeText(text); e.target.textContent = 'Đã sao chép!'; setTimeout(() => e.target.textContent = 'Sao chép chữ', 1500); });
       box.querySelector('.dlBtn').addEventListener('click', () => {
         const a = document.createElement('a');
@@ -423,6 +495,7 @@ document.getElementById('runBtn').addEventListener('click', async () => {
         a.download = it.name.replace(/\.[^.]+$/, '') + '.txt';
         a.click(); URL.revokeObjectURL(a.href);
       });
+      box.querySelector('.xlsBtn').addEventListener('click', () => downloadBillExcel(it.name, text, r.fields));
       const thumb = await downscale(it.dataUrl, 160);
       saveHistoryEntry({ id: it.id + '-' + Date.now(), name: it.name, date: Date.now(), engine, text, fields: r.fields, thumb });
       ocrResults.push({ id: it.id, name: it.name, text });
