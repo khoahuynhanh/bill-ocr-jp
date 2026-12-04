@@ -773,9 +773,11 @@ function charDiffHtml(a, b) {
 }
 // ---- So sánh cột AIOCR với cột 正解データ trong sheet chi tiết (tab 3) ----
 function normCell(s) {
-  let t = String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  let t = String(s ?? '').normalize('NFKC').replace(/[\u200B\u200C\u200D\uFEFF]/g, ''); // bỏ ký tự vô hình TRƯỚC khi gộp khoảng trắng (vì \s coi U+FEFF là khoảng trắng)
+  t = t.replace(/\s+/g, ' ').trim();
   if (t === '-') t = ''; // quy ước: '-' = ô trống
   t = t.replace(/(\d), (\d)/g, '$1,$2'); // '331, 200' -> '331,200'
+  t = t.replace(/[·‧]/g, '・'); // dấu chấm giữa: · (U+00B7) / ‧ (U+2027) coi như ・ (U+30FB) của tiếng Nhật
   return t;
 }
 function colLetter(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - 1 - m) / 26; } return s; }
