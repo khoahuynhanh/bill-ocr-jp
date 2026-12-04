@@ -86,7 +86,7 @@
       <label>Loại giấy tờ:
         <select id="docType">
           <option value="bill">Hóa đơn / bill</option>
-          <option value="form">Biểu mẫu thuế Nhật (bảng E + F)</option>
+          <option value="form">Biểu mẫu thuế Nhật</option>
           <option value="auto">Tự nhận diện bảng (bất kỳ biểu mẫu nào)</option>
         </select>
       </label>
@@ -144,7 +144,7 @@ document.getElementById('docType').addEventListener('change', () => {
     document.querySelector('input[name="engine"][value="gemini"]').checked = true;
     document.getElementById('geminiKeyRow').style.display = 'flex';
     statusEl.textContent = dt === 'form'
-      ? 'Đã chuyển sang Gemini để đọc biểu mẫu (bảng E + F). Dán key rồi bấm Đọc.'
+      ? 'Đã chuyển sang Gemini để đọc biểu mẫu thuế Nhật. Dán key rồi bấm Đọc.'
       : 'Đã chuyển sang Gemini để tự nhận diện bảng. Dán key rồi bấm Đọc.';
   }
 });
