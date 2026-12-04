@@ -64,6 +64,7 @@
 <header>
   <h1>Test nội dung hóa đơn</h1>
   <p>Chụp bill / hóa đơn tiếng Nhật → lấy toàn bộ chữ trong bill. Chạy ngay trên trình duyệt, không cần cài đặt.</p>
+  <button class="small" id="clearPageBtn" style="margin-top:10px;">Xóa trang</button>
 </header>
 <main>
   <div class="card">
@@ -615,6 +616,22 @@ function showStoredResult(en) {
 }
 document.getElementById('clearHistoryBtn').addEventListener('click', () => {
   if (confirm('Xóa hết lịch sử đã đọc?')) { localStorage.removeItem(HIST_STORE); renderHistory(); }
+});
+// ---- Xóa trang: làm mới để đọc nội dung khác (giữ lại lịch sử đã đọc + key Gemini) ----
+document.getElementById('clearPageBtn').addEventListener('click', () => {
+  if (document.getElementById('runBtn').disabled) { statusEl.textContent = 'Đang đọc bill — chờ đọc xong rồi mới xóa trang.'; return; }
+  if (!confirm('Xóa hết ảnh, kết quả và file Excel đang hiển thị để làm mới? Lịch sử đã đọc và key Gemini vẫn giữ nguyên.')) return;
+  files.length = 0;
+  renderThumbs();
+  document.getElementById('fileInput').value = '';
+  resultsEl.innerHTML = '';
+  ocrResults.length = 0;
+  refreshCompareSelect();
+  excelText = ''; excelFileName = ''; excelWb = null;
+  document.getElementById('excelInput').value = '';
+  document.getElementById('compareOut').innerHTML = '';
+  document.getElementById('fillOut').innerHTML = '';
+  statusEl.textContent = 'Đã xóa trang. Thêm ảnh mới ở bước 1 để đọc nội dung khác.';
 });
 renderHistory();
 

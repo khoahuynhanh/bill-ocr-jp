@@ -32,6 +32,10 @@ Mỗi kết quả có nút **Tải file Excel**: file .xlsx xếp đúng hàng �
 
 Các bill đã đọc xong tự lưu vào mục **Lịch sử đã đọc** (tối đa 20 bill gần nhất, lưu trong trình duyệt của bạn). Bấm **Xem** để mở lại chữ đã đọc mà không cần đọc lại, bấm **Xóa** để xóa từng bill, hoặc xóa hết lịch sử.
 
+## Xóa trang để làm mới
+
+Nút **Xóa trang** ở đầu trang: xóa hết ảnh, kết quả và file Excel đang hiển thị để đọc nội dung khác. Lịch sử đã đọc và key Gemini vẫn giữ nguyên (lịch sử có nút xóa riêng). Đang đọc bill thì chưa xóa được — chờ đọc xong rồi bấm.
+
 ## So sánh với Excel
 
 Mục **So sánh với Excel**: tải file Excel chuẩn lên rồi bấm **So sánh** — app lấy cột **AIOCR** và cột **正解データ** trong sheet chi tiết (tab 3, vd ファイルよりの明細結果 / ファイルよりの結果) so với nhau từng hàng: hàng nào khớp tô xanh, hàng nào khác nhau tô đỏ, kèm % khớp (số hàng khớp / tổng số hàng). App tìm 2 cột theo tên nên file nào cũng đúng vị trí — file FA3150 thì 2 cột này ở G/H, file 出納帳 thì ở D/E; tên cột hiện trên đầu mỗi cột kết quả. Chỉ so các hàng của bill đang chọn trong ô thả xuống (theo cột ファイル); nếu tên file không khớp thì so hết các hàng. So sánh có chuẩn hóa trước: bỏ khoảng trắng thừa, "331, 200" = "331,200", "-" tính là ô trống.
