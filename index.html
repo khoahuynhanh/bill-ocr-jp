@@ -101,7 +101,7 @@
 
   <div class="card" id="compareCard">
     <h2>So sánh với Excel</h2>
-    <p class="hint">Tải file Excel đã có text chuẩn của bill lên, chọn bill vừa đọc, rồi bấm So sánh — 2 kết quả hiện song song, dòng nào khác nhau tô đỏ.</p>
+    <p class="hint">Tải file Excel chuẩn lên rồi bấm So sánh — app lấy cột AIOCR và cột 正解データ trong sheet chi tiết (tab 3) so với nhau từng hàng, hàng nào khác nhau tô đỏ, kèm % khớp.</p>
     <p class="hint">Điền kết quả OCR vào file Excel: chọn file Excel + bill đã đọc rồi bấm "Điền kết quả OCR vào cột E" — kết quả dán vào cột E (正解データ) của sheet ファイルよりの結果, căn hàng theo cột D (AIOCR) đã có sẵn kết quả.</p>
     <div class="row">
       <label class="fileBtn">Chọn file Excel<input type="file" id="excelInput" accept=".xlsx,.xls,.csv"></label>
@@ -680,29 +680,74 @@ function lineDiff(aLines, bLines) {
   return merged;
 }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+// ---- So sánh cột AIOCR với cột 正解データ trong sheet chi tiết (tab 3) ----
+function normCell(s) {
+  let t = String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (t === '-') t = ''; // quy ước: '-' = ô trống
+  t = t.replace(/(\d), (\d)/g, '$1,$2'); // '331, 200' -> '331,200'
+  return t;
+}
+function colLetter(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - 1 - m) / 26; } return s; }
+function findDetailSheet(wb) {
+  // tìm sheet có đủ 2 cột AIOCR + 正解データ theo tên cột (không cứng vị trí chữ cái:
+  // file FA3150 thì 2 cột này ở G/H, file 出納帳 thì ở D/E); ưu tiên sheet tên có
+  // 明細結果/結果, rồi tới tab thứ 3, rồi tới sheet đầu tiên tìm thấy
+  const cands = [];
+  wb.SheetNames.forEach((n, idx) => {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const cells = rows[i].map(c => String(c).trim());
+      if (cells.includes('AIOCR') && cells.includes('正解データ')) { cands.push({ name: n, ws: wb.Sheets[n], idx }); break; }
+    }
+  });
+  if (!cands.length) return null;
+  return cands.find(c => /明細結果|結果/.test(c.name)) || cands.find(c => c.idx === 2) || cands[0];
+}
 document.getElementById('compareBtn').addEventListener('click', () => {
   const out = document.getElementById('compareOut');
-  if (!excelText) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
-  if (!ocrResults.length) { out.innerHTML = '<p class="err">Chưa có bill nào được đọc — đọc bill trước rồi so sánh.</p>'; return; }
-  const r = ocrResults[+document.getElementById('compareSelect').value || 0];
-  const aLines = excelText.split('\n').map(s => s.trim()).filter(Boolean);
-  const bLines = r.text.split('\n').map(s => s.trim()).filter(Boolean);
-  const ops = lineDiff(aLines, bLines);
-  const sameCount = ops.filter(o => o.t === 'same').length;
-  const total = Math.max(aLines.length, bLines.length) || 1;
-  const aJoin = aLines.join('\n'), bJoin = bLines.join('\n');
-  const sim = Math.max(aJoin.length, bJoin.length) <= 3000
-    ? (1 - levenshtein(aJoin, bJoin) / Math.max(aJoin.length, bJoin.length)) * 100
-    : (sameCount / total) * 100;
-  const col = which => ops.map(o => {
-    if (o.t === 'same') return `<div class="cline same">${esc(which === 'a' ? o.a : o.b)}</div>`;
-    if (o.t === 'change') return `<div class="cline diff">${esc(which === 'a' ? o.a : o.b)}</div>`;
-    if (o.t === 'del') return which === 'a' ? `<div class="cline diff">${esc(o.a)}</div>` : `<div class="cline empty">&nbsp;</div>`;
-    return which === 'b' ? `<div class="cline diff">${esc(o.b)}</div>` : `<div class="cline empty">&nbsp;</div>`;
-  }).join('');
-  out.innerHTML = `<p><b>Độ giống nhau: ${sim.toFixed(1)}%</b> — ${sameCount}/${total} dòng khớp · ${ops.filter(o => o.t !== 'same').length} dòng khác nhau</p>` +
-    `<div class="cmpGrid"><div class="cmpCol"><h3>Text chuẩn (Excel — ${esc(excelFileName)})</h3>${col('a')}</div>` +
-    `<div class="cmpCol"><h3>Text app đọc được (${esc(r.name)})</h3>${col('b')}</div></div>`;
+  if (!excelWb) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
+  const found = findDetailSheet(excelWb);
+  if (!found) { out.innerHTML = '<p class="err">Không tìm thấy sheet có 2 cột AIOCR và 正解データ trong file Excel.</p>'; return; }
+  const rows = XLSX.utils.sheet_to_json(found.ws, { header: 1, defval: '' });
+  let hi = -1, cAi = -1, cAns = -1, cItem = -1, cFile = -1;
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const cells = rows[i].map(c => String(c).trim());
+    const a = cells.indexOf('AIOCR'), b = cells.indexOf('正解データ');
+    if (a >= 0 && b >= 0) { hi = i; cAi = a; cAns = b; cItem = cells.indexOf('項目'); cFile = cells.indexOf('ファイル'); break; }
+  }
+  if (hi < 0) { out.innerHTML = '<p class="err">Không tìm thấy hàng tiêu đề có 2 cột AIOCR và 正解データ.</p>'; return; }
+  let jobs = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const item = cItem >= 0 ? String(rows[i][cItem] || '').trim() : '';
+    const a = String(rows[i][cAi] ?? '');
+    const b = String(rows[i][cAns] ?? '');
+    const f = cFile >= 0 ? String(rows[i][cFile] || '').trim() : '';
+    if (!item && !a.trim() && !b.trim()) continue; // bỏ hàng trống
+    jobs.push({ row: i, item, a, b, f });
+  }
+  // chỉ so những hàng của bill đang chọn (cột ファイル); không khớp tên thì so hết
+  let filteredNote = '';
+  if (ocrResults.length && cFile >= 0) {
+    const r = ocrResults[+document.getElementById('compareSelect').value || 0];
+    const base = r.name.replace(/\.[^.]+$/, '').normalize('NFKC').trim();
+    const sub = jobs.filter(j => j.f && (j.f.includes(base) || base.includes(j.f.replace(/\.[^.]+$/, '').trim())));
+    if (sub.length) { jobs = sub; filteredNote = ` — chỉ tính các hàng của file "${esc(r.name)}"`; }
+  }
+  if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào để so sánh trong sheet "' + esc(found.name) + '".</p>'; return; }
+  let same = 0;
+  const left = [], right = [];
+  jobs.forEach(j => {
+    const ok = normCell(j.a) === normCell(j.b);
+    if (ok) same++;
+    const cls = ok ? 'same' : 'diff';
+    const label = j.item ? esc(j.item) + ' — ' : '';
+    left.push(`<div class="cline ${cls}">${label}${esc(String(j.a)) || '&nbsp;'}</div>`);
+    right.push(`<div class="cline ${cls}">${label}${esc(String(j.b)) || '&nbsp;'}</div>`);
+  });
+  const pct = (same / jobs.length * 100).toFixed(1);
+  out.innerHTML = `<p><b>Khớp ${same}/${jobs.length} hàng (${pct}%)</b> — so cột AIOCR với cột 正解データ trong sheet "${esc(found.name)}"${filteredNote}</p>` +
+    `<div class="cmpGrid"><div class="cmpCol"><h3>AIOCR (cột ${colLetter(cAi)})</h3>${left.join('')}</div>` +
+    `<div class="cmpCol"><h3>正解データ (cột ${colLetter(cAns)})</h3>${right.join('')}</div></div>`;
 });
 
 // ---- Điền kết quả OCR vào cột E (正解データ) của sheet ファイルよりの結果 ----

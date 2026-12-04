@@ -34,7 +34,9 @@ Các bill đã đọc xong tự lưu vào mục **Lịch sử đã đọc** (t�
 
 ## So sánh với Excel
 
-Mục **So sánh với Excel** dùng để kiểm tra độ chính xác của OCR: tải file Excel đã có text chuẩn của bill lên (mỗi dòng trên bill là 1 dòng trong Excel), chọn bill vừa đọc, bấm **So sánh**. Hai kết quả hiện song song 2 cột: dòng nào khớp tô xanh, dòng nào khác nhau tô đỏ, kèm % giống nhau và số dòng khớp/khác.
+Mục **So sánh với Excel**: tải file Excel chuẩn lên rồi bấm **So sánh** — app lấy cột **AIOCR** và cột **正解データ** trong sheet chi tiết (tab 3, vd ファイルよりの明細結果 / ファイルよりの結果) so với nhau từng hàng: hàng nào khớp tô xanh, hàng nào khác nhau tô đỏ, kèm % khớp (số hàng khớp / tổng số hàng). App tìm 2 cột theo tên nên file nào cũng đúng vị trí — file FA3150 thì 2 cột này ở G/H, file 出納帳 thì ở D/E; tên cột hiện trên đầu mỗi cột kết quả. Chỉ so các hàng của bill đang chọn trong ô thả xuống (theo cột ファイル); nếu tên file không khớp thì so hết các hàng. So sánh có chuẩn hóa trước: bỏ khoảng trắng thừa, "331, 200" = "331,200", "-" tính là ô trống.
+
+Đã kiểm thật (04/12): file giả lập đúng mẫu FA3150 (7 hàng: khớp 5 — '331, 200' vs '331,200' tính là khớp, '-' vs ô trống tính là khớp; lệch 2 — 'R 5.' vs 'R5.1', '7' vs trống) và file giả lập đúng mẫu 出納帳 (6 hàng: khớp 4, lệch 2 — 山本農園 vs 出本農園, 1 vs 2).
 
 ## Điền kết quả OCR vào file Excel (cột E)
 
