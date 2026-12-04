@@ -114,6 +114,7 @@
     <div class="tabs">
       <button class="tabBtn active" data-tab="compareAppTab">So sánh với bản dịch của app</button>
       <button class="tabBtn" data-tab="compareColsTab">So sánh cột trong Excel</button>
+      <button class="tabBtn" data-tab="compare2Tab">So sánh 2 Excel</button>
       <button class="tabBtn" data-tab="fillTab">Điền kết quả OCR vào cột 正解データ</button>
     </div>
     <div class="tabPanel" id="compareAppTab">
@@ -128,6 +129,15 @@
       <p class="hint">Chỉ cần tải 1 file Excel chuẩn lên rồi bấm So sánh — app lấy nội dung có sẵn ở cột AIOCR và cột 正解データ trong sheet chi tiết (tab 3) so với nhau từng hàng, hàng nào khác nhau tô đỏ, kèm % khớp.</p>
       <div class="row"><button id="compareColsBtn">So sánh</button></div>
       <div id="compareColsOut" style="margin-top:12px;"></div>
+    </div>
+    <div class="tabPanel" id="compare2Tab" style="display:none;">
+      <p class="hint">So cột AIOCR của file Excel gốc (file đã tải ở trên) với cột 正解データ của file Excel thứ 2 — tải thêm 1 file Excel rồi bấm So sánh, từng hàng theo đúng thứ tự dòng, hàng nào khác nhau tô đỏ, kèm % khớp.</p>
+      <div class="row">
+        <label class="fileBtn">Chọn file Excel thứ 2<input type="file" id="excel2Input" accept=".xlsx,.xls,.csv"></label>
+        <span id="excel2Name" class="hint"></span>
+        <button id="compare2Btn">So sánh</button>
+      </div>
+      <div id="compare2Out" style="margin-top:12px;"></div>
     </div>
     <div class="tabPanel" id="fillTab" style="display:none;">
       <p class="hint">Điền kết quả OCR vào file Excel: chọn bill đã đọc trong ô dưới rồi bấm "Điền kết quả OCR vào cột 正解データ" — kết quả dán vào cột 正解データ của sheet ファイルよりの結果, căn hàng theo cột AIOCR đã có sẵn kết quả.</p>
@@ -652,10 +662,13 @@ document.getElementById('clearPageBtn').addEventListener('click', () => {
   resultsEl.innerHTML = '';
   ocrResults.length = 0;
   refreshCompareSelect();
-  excelText = ''; excelFileName = ''; excelWb = null; excelWbOrig = null; excelBuf = null;
+  excelText = ''; excelFileName = ''; excelWb = null; excelWbOrig = null; excelBuf = null; excelWb2 = null; excelFile2Name = '';
   document.getElementById('excelInput').value = '';
+  const e2 = document.getElementById('excel2Input'); if (e2) e2.value = '';
+  const e2n = document.getElementById('excel2Name'); if (e2n) e2n.textContent = '';
   document.getElementById('compareOut').innerHTML = '';
   document.getElementById('compareColsOut').innerHTML = '';
+  const c2o = document.getElementById('compare2Out'); if (c2o) c2o.innerHTML = '';
   document.getElementById('fillOut').innerHTML = '';
   statusEl.textContent = 'Đã xóa trang. Thêm ảnh mới ở bước 1 để đọc nội dung khác.';
 });
@@ -663,7 +676,7 @@ renderHistory();
 
 // ---- So sánh song song với Excel (mỗi dòng trên bill = 1 dòng trong Excel) ----
 const ocrResults = [];
-let excelText = '', excelFileName = '', excelWb = null, excelWbOrig = null, excelBuf = null;
+let excelText = '', excelFileName = '', excelWb = null, excelWbOrig = null, excelBuf = null, excelWb2 = null, excelFile2Name = '';
 function refreshCompareSelect() {
   const html = ocrResults.map((r, i) => `<option value="${i}">${r.name}</option>`).join('');
   const sel = document.getElementById('compareSelect');
@@ -811,6 +824,12 @@ function runColumnCompare(wb, out, billName) {
     if (sub.length) { jobs = sub; filteredNote = ` — chỉ tính các hàng của file "${esc(billName)}"`; }
   }
   if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào để so sánh trong sheet "' + esc(found.name) + '".</p>'; return; }
+  renderCompare(jobs, out, `so cột AIOCR với cột 正解データ trong sheet "${esc(found.name)}"${filteredNote}`,
+    `AIOCR (cột ${colLetter(cAi)})`, `正解データ (cột ${colLetter(cAns)})`);
+}
+// Vẽ kết quả so sánh 2 cột: jobs = [{row, item, a, b}] — row là chỉ số hàng trong sheet (0 = hàng đầu tiên),
+// hiện nhãn "Dòng N" = số dòng thật trong Excel, hàng lệch bôi vàng từng ký tự khác nhau
+function renderCompare(jobs, out, summary, leftTitle, rightTitle) {
   let same = 0;
   const left = [], right = [];
   jobs.forEach(j => {
@@ -827,10 +846,56 @@ function runColumnCompare(wb, out, billName) {
       right.push(`<div class="cline ${cls}">${label}${hB}</div>`);
     }
   });
-  const pct = (same / jobs.length * 100).toFixed(1);
-  out.innerHTML = `<p><b>Khớp ${same}/${jobs.length} hàng (${pct}%)</b> — so cột AIOCR với cột 正解データ trong sheet "${esc(found.name)}"${filteredNote}</p>` +
-    `<div class="cmpGrid"><div class="cmpCol"><h3>AIOCR (cột ${colLetter(cAi)})</h3>${left.join('')}</div>` +
-    `<div class="cmpCol"><h3>正解データ (cột ${colLetter(cAns)})</h3>${right.join('')}</div></div>`;
+  const pct = jobs.length ? (same / jobs.length * 100).toFixed(1) : '0.0';
+  out.innerHTML = `<p><b>Khớp ${same}/${jobs.length} hàng (${pct}%)</b> — ${summary}</p>` +
+    `<div class="cmpGrid"><div class="cmpCol"><h3>${leftTitle}</h3>${left.join('')}</div>` +
+    `<div class="cmpCol"><h3>${rightTitle}</h3>${right.join('')}</div></div>`;
+}
+// Tìm sheet có chứa 1 cột theo tên (không cần đủ 2 cột): ưu tiên tên chứa 明細結果/結果, rồi tab thứ 3, rồi sheet đầu tiên khớp
+function findSheetWithColumn(wb, header) {
+  const cands = [];
+  wb.SheetNames.forEach((n, idx) => {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      if (rows[i].map(c => String(c).trim()).includes(header)) { cands.push({ name: n, ws: wb.Sheets[n], idx }); break; }
+    }
+  });
+  if (!cands.length) return null;
+  return cands.find(c => /明細結果|結果/.test(c.name)) || cands.find(c => c.idx === 2) || cands[0];
+}
+// Tab "So sánh 2 Excel": cột AIOCR của file gốc (file 1) so với cột 正解データ của file thứ 2, từng hàng theo thứ tự dòng
+function runTwoFileCompare(wb1, wb2, out, name1, name2) {
+  const f1 = findSheetWithColumn(wb1, 'AIOCR');
+  if (!f1) { out.innerHTML = '<p class="err">Không tìm thấy cột AIOCR trong file Excel gốc.</p>'; return; }
+  const f2 = findSheetWithColumn(wb2, '正解データ');
+  if (!f2) { out.innerHTML = '<p class="err">Không tìm thấy cột 正解データ trong file Excel thứ 2.</p>'; return; }
+  const rows1 = XLSX.utils.sheet_to_json(f1.ws, { header: 1, defval: '' });
+  const rows2 = XLSX.utils.sheet_to_json(f2.ws, { header: 1, defval: '' });
+  const headerRow = (rows, header) => {
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const cells = rows[i].map(c => String(c).trim());
+      if (cells.includes(header)) return { hi: i, c: cells.indexOf(header), cItem: cells.indexOf('項目') };
+    }
+    return null;
+  };
+  const h1 = headerRow(rows1, 'AIOCR'), h2 = headerRow(rows2, '正解データ');
+  if (!h1 || !h2) { out.innerHTML = '<p class="err">Không tìm thấy hàng tiêu đề trong một trong hai file.</p>'; return; }
+  const n1 = rows1.length - (h1.hi + 1), n2 = rows2.length - (h2.hi + 1);
+  const jobs = [];
+  for (let k = 0; k < Math.max(n1, n2); k++) {
+    const r1 = rows1[h1.hi + 1 + k] || [], r2 = rows2[h2.hi + 1 + k] || [];
+    const item = (h1.cItem >= 0 ? String(r1[h1.cItem] || '').trim() : '') || (h2.cItem >= 0 ? String(r2[h2.cItem] || '').trim() : '');
+    const a = String(r1[h1.c] ?? '');
+    const b = String(r2[h2.c] ?? '');
+    if (!item && !a.trim() && !b.trim()) continue; // bỏ hàng trống cả 2 bên
+    jobs.push({ row: h1.hi + 1 + k, item, a, b });
+  }
+  if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào để so sánh.</p>'; return; }
+  const countNote = n1 === n2 ? '' : ` — file gốc có ${n1} hàng dữ liệu, file thứ 2 có ${n2} hàng`;
+  const rowNote = h1.hi === h2.hi ? '' : ' — số dòng hiện theo file gốc';
+  renderCompare(jobs, out,
+    `so cột AIOCR của file gốc "${esc(name1)}" (sheet "${esc(f1.name)}") với cột 正解データ của file thứ 2 "${esc(name2)}" (sheet "${esc(f2.name)}")${countNote}${rowNote}`,
+    `AIOCR — file gốc (cột ${colLetter(h1.c)})`, `正解データ — file thứ 2 (cột ${colLetter(h2.c)})`);
 }
 // Tab "So sánh với bản dịch của app": AIOCR gốc vs cột 正解データ đã điền bản dịch của app
 document.getElementById('compareBtn').addEventListener('click', () => {
@@ -844,6 +909,27 @@ document.getElementById('compareColsBtn').addEventListener('click', () => {
   const out = document.getElementById('compareColsOut');
   if (!excelWbOrig) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
   runColumnCompare(excelWbOrig, out, '');
+});
+// Tab "So sánh 2 Excel": file gốc lấy cột AIOCR, file thứ 2 lấy cột 正解データ
+document.getElementById('excel2Input').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  const out = document.getElementById('compare2Out');
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    excelWb2 = XLSX.read(buf, { type: 'array' });
+    excelFile2Name = f.name;
+    document.getElementById('excel2Name').textContent = 'Đã đọc file thứ 2: ' + f.name;
+    if (out) out.innerHTML = '';
+  } catch (err) {
+    if (out) out.innerHTML = '<p class="err">Không đọc được file Excel thứ 2.</p>';
+  }
+});
+document.getElementById('compare2Btn').addEventListener('click', () => {
+  const out = document.getElementById('compare2Out');
+  if (!excelWbOrig) { out.innerHTML = '<p class="err">Chưa có file Excel gốc — bấm "Chọn file Excel" ở trên trước.</p>'; return; }
+  if (!excelWb2) { out.innerHTML = '<p class="err">Chưa có file Excel thứ 2 — bấm "Chọn file Excel thứ 2" trước.</p>'; return; }
+  runTwoFileCompare(excelWbOrig, excelWb2, out, excelFileName, excelFile2Name);
 });
 // ---- 3 tab trong thẻ So sánh ----
 document.querySelectorAll('#compareCard .tabBtn').forEach(b => b.addEventListener('click', () => {

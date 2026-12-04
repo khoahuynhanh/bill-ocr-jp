@@ -42,6 +42,7 @@ Mục **So sánh với Excel** có 3 tab, cách hiển thị kết quả giống
 
 - **So sánh với bản dịch của app** (tab cũ): so cột **AIOCR** trong file Excel gốc với bản dịch của app — tức cột **正解データ** sau khi đã điền kết quả OCR (tab Điền kết quả). Chỉ so các hàng của bill đang chọn trong ô thả xuống (theo cột ファイル); nếu tên file không khớp thì so hết các hàng.
 - **So sánh cột trong Excel** (tab mới): chỉ cần tải 1 file Excel chuẩn lên rồi bấm **So sánh** — app lấy nội dung có sẵn ở cột **AIOCR** và cột **正解データ** trong sheet chi tiết (tab 3, vd ファイルよりの明細結果 / ファイルよりの結果) so với nhau từng hàng, không cần chọn bill, không liên quan đến bản đã điền. Hai tab này khác nhau ở cột 正解データ: tab cũ dùng cột 正解データ đã điền bản dịch của app, tab mới dùng cột 正解データ gốc có sẵn trong file.
+- **So sánh 2 Excel** (tab mới): so cột **AIOCR của file Excel gốc** (file đã tải ở trên) với cột **正解データ của file Excel thứ 2** — bấm **Chọn file Excel thứ 2** để tải thêm 1 file rồi bấm **So sánh**. Hai file được ghép từng hàng theo đúng thứ tự dòng trong sheet chi tiết của mỗi file; nếu 2 file lệch số hàng thì app so tới hàng dài hơn (bên thiếu hiện ∅) và ghi chú rõ số hàng mỗi file; nếu hàng tiêu đề ở vị trí khác nhau thì số dòng hiện theo file gốc. Cột đích tìm theo tên (AIOCR / 正解データ), không quan tâm chữ cái.
 
 Mỗi hàng kết quả hiện **số dòng trong Excel** (nhãn "Dòng N") để tra cứu đúng dòng trong file; hàng nào lệch thì **ký tự khác nhau được bôi vàng** ở cả 2 cột (so từng ký tự), khoảng trắng lệch hiện thành ␣, bên trống hiện ∅ — kể cả khi 2 ô nhìn giống nhau vẫn thấy được chỗ lệch.
 
