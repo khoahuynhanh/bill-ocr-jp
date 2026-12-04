@@ -41,6 +41,10 @@
   table.fields { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 14px; }
   table.fields td { border: 1px solid #e2e8f0; padding: 7px 10px; }
   table.fields td:first-child { background: #f8fafc; font-weight: 600; width: 140px; }
+  .tblWrap { overflow-x: auto; margin-bottom: 12px; }
+  table.tbl { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+  table.tbl th, table.tbl td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }
+  table.tbl th { background: #f8fafc; font-weight: 600; }
   .fileBtn { display:inline-block; padding:8px 14px; background:#1a73e8; color:#fff; border-radius:8px; cursor:pointer; font-size:14px; }
   .fileBtn input { display:none; }
   select { padding:8px; border:1px solid #ccc; border-radius:8px; font-size:14px; max-width:260px; }
@@ -83,9 +87,10 @@
         <select id="docType">
           <option value="bill">Hóa đơn / bill</option>
           <option value="form">Biểu mẫu thuế Nhật (bảng E + F)</option>
+          <option value="auto">Tự nhận diện bảng (bất kỳ biểu mẫu nào)</option>
         </select>
       </label>
-      <span class="hint">Biểu mẫu thuế chỉ đọc bằng Gemini (Tesseract không đọc được bảng).</span>
+      <span class="hint">Biểu mẫu thuế và tự nhận diện bảng chỉ đọc bằng Gemini (Tesseract không đọc được bảng).</span>
     </div>
   </div>
 
@@ -134,10 +139,13 @@ document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListene
   document.getElementById('geminiKeyRow').style.display = document.querySelector('input[name="engine"]:checked').value === 'gemini' ? 'flex' : 'none';
 }));
 document.getElementById('docType').addEventListener('change', () => {
-  if (document.getElementById('docType').value === 'form') {
+  const dt = document.getElementById('docType').value;
+  if (dt === 'form' || dt === 'auto') {
     document.querySelector('input[name="engine"][value="gemini"]').checked = true;
     document.getElementById('geminiKeyRow').style.display = 'flex';
-    statusEl.textContent = 'Đã chuyển sang Gemini để đọc biểu mẫu (bảng E + F). Dán key rồi bấm Đọc.';
+    statusEl.textContent = dt === 'form'
+      ? 'Đã chuyển sang Gemini để đọc biểu mẫu (bảng E + F). Dán key rồi bấm Đọc.'
+      : 'Đã chuyển sang Gemini để tự nhận diện bảng. Dán key rồi bấm Đọc.';
   }
 });
 document.getElementById('saveKeyBtn').addEventListener('click', () => {
@@ -331,6 +339,69 @@ function downloadFormExcel(name, form) {
   XLSX.writeFile(wb, name.replace(/\.[^.]+$/, '') + '_bieu-mau.xlsx');
 }
 
+// ---- Tự nhận diện bảng: Gemini tự tìm mọi bảng trên trang, không cần mẫu cố định ----
+function autoPrompt() {
+  return 'Đây là ảnh một trang giấy tờ có bảng (biểu mẫu, bảng kê, hóa đơn dạng bảng...). '
+    + 'Hãy tìm TẤT CẢ các bảng trên trang và đọc chính xác từng ô, rồi chỉ trả về JSON duy nhất (không giải thích thêm). '
+    + 'Quy tắc: ô trống để chuỗi rỗng "". Số giữ nguyên như in trên giấy, kể cả dấu phẩy. '
+    + 'Tiêu đề cột lấy đúng chữ trên trang (chữ dọc thì đọc thành chữ ngang). Tiêu đề bảng lấy từ dòng tiêu đề trên trang (vd "E. 減価償却費の計算"). '
+    + 'Bảng nào không đọc được thì bỏ qua, không bịa số. Nếu trang không có bảng nào thì trả {"tables": []}. '
+    + 'Định dạng JSON: {"tables": [{"title": "tên bảng", "headers": ["cột 1", "cột 2"], "rows": [["ô 1", "ô 2"], ["ô 1", "ô 2"]]}]}';
+}
+async function ocrAutoGemini(dataUrl, apiKey) {
+  const small = await downscale(dataUrl, 2000);
+  const base64 = small.split(',')[1];
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: autoPrompt() }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json' }
+    })
+  });
+  if (!res.ok) throw new Error('Gemini trả lỗi HTTP ' + res.status);
+  const j = await res.json();
+  const out = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!out) throw new Error('Gemini không trả về chữ.');
+  let data;
+  try { data = JSON.parse(out); } catch (e) { throw new Error('Gemini trả về JSON không đọc được. Thử đọc lại.'); }
+  const tables = Array.isArray(data.tables) ? data.tables.filter(t => Array.isArray(t.rows) && t.rows.length) : [];
+  if (!tables.length) throw new Error('Không tìm thấy bảng nào trên trang này. Thử chụp lại rõ hơn hoặc chọn loại giấy tờ khác.');
+  return { text: autoToText(tables), tables };
+}
+function autoToText(tables) {
+  const lines = [];
+  tables.forEach(t => {
+    lines.push('[' + (t.title || 'Bảng') + '] ' + (t.headers || []).join(' | '));
+    (t.rows || []).forEach(r => lines.push((r || []).map(c => c == null ? '' : String(c)).join(' | ')));
+  });
+  return lines.join('\n');
+}
+function autoTablesHtml(tables) {
+  return tables.map(t => {
+    const heads = (t.headers || []).map(h => `<th>${esc(String(h ?? ''))}</th>`).join('');
+    const body = (t.rows || []).map(r => '<tr>' + (r || []).map(c => `<td>${esc(c == null ? '' : String(c))}</td>`).join('') + '</tr>').join('');
+    return `<h3>${esc(t.title || 'Bảng')}</h3><div class="tblWrap"><table class="tbl"><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table></div>`;
+  }).join('');
+}
+function sheetName(s, used) {
+  let n = String(s || 'Bảng').replace(/[\[\]\:\*\?\/\\]/g, '').trim().slice(0, 31) || 'Bảng';
+  let base = n, k = 2;
+  while (used.has(n)) { n = (base.slice(0, 29) + '_' + k).slice(0, 31); k++; }
+  used.add(n);
+  return n;
+}
+function downloadAutoExcel(name, tables) {
+  if (!tables || !tables.length) { statusEl.innerHTML = '<span class="err">Chưa có bảng nào để xuất Excel.</span>'; return; }
+  const wb = XLSX.utils.book_new();
+  const used = new Set();
+  tables.forEach((t, i) => {
+    const rows = [[...(t.headers || []).map(h => String(h ?? ''))]];
+    (t.rows || []).forEach(r => rows.push((r || []).map(c => c == null ? '' : String(c))));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheetName(t.title || ('Bảng ' + (i + 1)), used));
+  });
+  XLSX.writeFile(wb, name.replace(/\.[^.]+$/, '') + '_bang.xlsx');
+}
+
 function fieldsTable(fields) {
   if (!fields) return '';
   const rows = [];
@@ -453,7 +524,7 @@ function showStoredResult(en) {
   const box = document.createElement('div');
   box.className = 'result';
   box.innerHTML = `<header>${en.thumb ? `<img src="${en.thumb}">` : ''}<b>${en.name}</b><span class="hint">${fmtDate(en.date)} · ${en.engine === 'gemini' ? 'Gemini' : 'Tesseract'} (lịch sử)</span></header><div class="body">` +
-    (en.form ? formTables(en.form) : fieldsTable(en.fields) +
+    (en.tables ? autoTablesHtml(en.tables) : en.form ? formTables(en.form) : fieldsTable(en.fields) +
     (en.fields ? '' : billPreviewTable(billRows(text, en.fields))) +
     `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`) +
     `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div></div>`;
@@ -464,7 +535,7 @@ function showStoredResult(en) {
     a.download = en.name.replace(/\.[^.]+$/, '') + '.txt';
     a.click(); URL.revokeObjectURL(a.href);
   });
-  box.querySelector('.xlsBtn').addEventListener('click', () => en.form ? downloadFormExcel(en.name, en.form) : downloadBillExcel(en.name, text, en.fields));
+  box.querySelector('.xlsBtn').addEventListener('click', () => en.tables ? downloadAutoExcel(en.name, en.tables) : en.form ? downloadFormExcel(en.name, en.form) : downloadBillExcel(en.name, text, en.fields));
   resultsEl.prepend(box);
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -562,7 +633,7 @@ document.getElementById('compareBtn').addEventListener('click', () => {
 document.getElementById('runBtn').addEventListener('click', async () => {
   if (!files.length) { statusEl.textContent = 'Chưa có ảnh bill nào. Hãy thêm ảnh ở bước 1.'; return; }
   const docType = document.getElementById('docType').value;
-  const engine = docType === 'form' ? 'gemini' : document.querySelector('input[name="engine"]:checked').value;
+  const engine = (docType === 'form' || docType === 'auto') ? 'gemini' : document.querySelector('input[name="engine"]:checked').value;
   let apiKey = '';
   if (engine === 'gemini') {
     apiKey = document.getElementById('geminiKey').value.trim() || localStorage.getItem(KEY_STORE) || '';
@@ -582,12 +653,19 @@ document.getElementById('runBtn').addEventListener('click', async () => {
       const small = await downscale(it.dataUrl);
       const r = docType === 'form'
         ? await ocrFormGemini(small, apiKey)
-        : engine === 'gemini'
-          ? await ocrGemini(small, apiKey)
-          : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
+        : docType === 'auto'
+          ? await ocrAutoGemini(small, apiKey)
+          : engine === 'gemini'
+            ? await ocrGemini(small, apiKey)
+            : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
       const text = r.text || '(không đọc được chữ nào — thử chụp lại rõ hơn hoặc dùng Gemini)';
       box.querySelector('header span').textContent = engine === 'gemini' ? 'Gemini' : 'Tesseract';
-      if (r.form) {
+      if (r.tables) {
+        box.querySelector('.body').innerHTML =
+          autoTablesHtml(r.tables) +
+          `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
+        box.querySelector('.xlsBtn').addEventListener('click', () => downloadAutoExcel(it.name, r.tables));
+      } else if (r.form) {
         box.querySelector('.body').innerHTML =
           formTables(r.form) +
           `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
@@ -609,7 +687,7 @@ document.getElementById('runBtn').addEventListener('click', async () => {
         a.click(); URL.revokeObjectURL(a.href);
       });
       const thumb = await downscale(it.dataUrl, 160);
-      saveHistoryEntry({ id: it.id + '-' + Date.now(), name: it.name, date: Date.now(), engine, text, fields: r.fields || null, form: r.form || null, thumb });
+      saveHistoryEntry({ id: it.id + '-' + Date.now(), name: it.name, date: Date.now(), engine, text, fields: r.fields || null, form: r.form || null, tables: r.tables || null, thumb });
       ocrResults.push({ id: it.id, name: it.name, text });
       refreshCompareSelect();
     } catch (err) {

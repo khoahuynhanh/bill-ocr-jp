@@ -18,6 +18,10 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
 
 **Lưu ý:** trang từng thiếu thẻ nạp thư viện SheetJS nên mọi tính năng Excel (tải file Excel lên để so sánh, nút Tải file Excel) đều lỗi im lặng — đã thêm lại thẻ này (04/12), cả 2 tính năng Excel đều chạy lại được.
 
+## Tự nhận diện bảng (bất kỳ biểu mẫu nào)
+
+Ở bước 2 chọn **Loại giấy tờ: Tự nhận diện bảng** (tự chuyển sang Gemini, cần key). Gemini tự tìm TẤT CẢ bảng trên trang — không cần mẫu cố định — hiện từng bảng trong kết quả, nút **Tải file Excel** tải về file `.xlsx` với mỗi bảng là 1 sheet (tên sheet = tiêu đề bảng). Bảng trống (không có dòng dữ liệu) được bỏ qua. Đã kiểm thật bằng ảnh FA3150 p3: tìm đủ 5 bảng, giữ lại 3 bảng có dữ liệu (E 12 dòng, F 4 dòng, G 2 dòng), các giá trị chính đều đúng (作業場, 7,200,000, 331,200, トラクターB, 667,333, さくら, 27,708, G: 小作料 500,000 / 賃借料 250,000).
+
 ## Xuất Excel
 
 Mỗi kết quả có nút **Tải file Excel**: file .xlsx xếp đúng hàng đúng cột như bảng mẫu — hàng Ngày, hàng Tổng tiền, rồi mỗi món 1 hàng dạng "tên món — giá" (cột đầu là nhãn Ngày/Tổng tiền/Món, cột sau là giá trị). Chế độ Gemini dùng thẳng thông tin đã tách; chế độ Tesseract thì app tự tách Ngày/Tổng tiền/Món từ chữ đọc được (bỏ các dòng tiền phụ như 項目總計, 加一服務費, 現金, 找回). Trước khi tải, bảng này hiện ngay trong kết quả để bạn xem trước.
