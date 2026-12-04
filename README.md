@@ -12,6 +12,12 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
    - **Gemini — chính xác hơn**: dùng key Google AI Studio của bạn (giống key đã dùng trong app PPTist). Đọc bảng, chữ dọc và chữ viết tay tốt hơn hẳn. Key chỉ lưu trong trình duyệt của bạn.
 3. Bấm **Đọc tất cả bill**. Mỗi bill cho ra toàn bộ chữ đã đọc + nút sao chép và tải file .txt. Chế độ Gemini còn cho bảng thông tin (tên cửa hàng, ngày, tổng tiền, món).
 
+## Đọc biểu mẫu thuế Nhật ra file Excel
+
+Ở bước 2 chọn **Loại giấy tờ: Biểu mẫu thuế Nhật (bảng E + F)** (tự chuyển sang Gemini, cần key). App đọc bảng E 減価償却費の計算 (8 hàng × 19 trường) và bảng F 果樹・牛馬等の育成費用の計算 (2 hàng × 12 trường) ra JSON có cấu trúc, hiện từng bảng trong kết quả, nút **Tải file Excel** tải về file `.xlsx` đúng định dạng file mẫu: sheet **明細結果** (1 ô = 1 hàng: ファイル | 読取対象 | Index | 項目 | AIOCR | 正解データ | %...) + sheet **合計** (hàng 計 của bảng E/F). Đã kiểm thật bằng ảnh FA3150 p3: 166 ô, khớp 92,2% với Excel chuẩn, ghi/đọc lại bằng SheetJS khớp 100%.
+
+**Lưu ý:** trang từng thiếu thẻ nạp thư viện SheetJS nên mọi tính năng Excel (tải file Excel lên để so sánh, nút Tải file Excel) đều lỗi im lặng — đã thêm lại thẻ này (04/12), cả 2 tính năng Excel đều chạy lại được.
+
 ## Xuất Excel
 
 Mỗi kết quả có nút **Tải file Excel**: file .xlsx xếp đúng hàng đúng cột như bảng mẫu — hàng Ngày, hàng Tổng tiền, rồi mỗi món 1 hàng dạng "tên món — giá" (cột đầu là nhãn Ngày/Tổng tiền/Món, cột sau là giá trị). Chế độ Gemini dùng thẳng thông tin đã tách; chế độ Tesseract thì app tự tách Ngày/Tổng tiền/Món từ chữ đọc được (bỏ các dòng tiền phụ như 項目總計, 加一服務費, 現金, 找回). Trước khi tải, bảng này hiện ngay trong kết quả để bạn xem trước.
