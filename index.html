@@ -83,16 +83,6 @@
     </div>
     <p class="hint">Key chỉ lưu trong trình duyệt của bạn (localStorage), không gửi đi đâu khác ngoài Google.</p>
     <p class="hint">📌 Giấy tờ có bảng (biểu mẫu, bảng kê, hóa đơn dạng bảng) → nên dùng <b>Gemini</b> để giữ đúng hàng/cột. Tesseract chỉ đọc được chữ rời, hay lệch hàng/cột của bảng.</p>
-    <div class="row" style="margin-top:8px;">
-      <label>Loại giấy tờ:
-        <select id="docType">
-          <option value="bill">Hóa đơn / bill</option>
-          <option value="form">Biểu mẫu thuế Nhật</option>
-          <option value="auto">Tự nhận diện bảng (bất kỳ biểu mẫu nào)</option>
-        </select>
-      </label>
-      <span class="hint">Biểu mẫu thuế và tự nhận diện bảng chỉ đọc bằng Gemini (Tesseract không đọc được bảng).</span>
-    </div>
   </div>
 
   <div class="card">
@@ -112,12 +102,15 @@
   <div class="card" id="compareCard">
     <h2>So sánh với Excel</h2>
     <p class="hint">Tải file Excel đã có text chuẩn của bill lên, chọn bill vừa đọc, rồi bấm So sánh — 2 kết quả hiện song song, dòng nào khác nhau tô đỏ.</p>
+    <p class="hint">Điền kết quả OCR vào file Excel: chọn file Excel + bill đã đọc rồi bấm "Điền kết quả OCR vào cột E" — kết quả dán vào cột E (正解データ) của sheet ファイルよりの結果, căn hàng theo cột D (AIOCR) đã có sẵn kết quả.</p>
     <div class="row">
       <label class="fileBtn">Chọn file Excel<input type="file" id="excelInput" accept=".xlsx,.xls,.csv"></label>
       <select id="compareSelect"></select>
       <button id="compareBtn">So sánh</button>
+      <button id="fillExcelBtn">Điền kết quả OCR vào cột E</button>
     </div>
     <div id="compareOut" style="margin-top:12px;"></div>
+    <div id="fillOut" style="margin-top:12px;"></div>
   </div>
 </main>
 
@@ -139,16 +132,6 @@ if (localStorage.getItem(KEY_STORE)) document.getElementById('keyStatus').textCo
 document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListener('change', () => {
   document.getElementById('geminiKeyRow').style.display = document.querySelector('input[name="engine"]:checked').value === 'gemini' ? 'flex' : 'none';
 }));
-document.getElementById('docType').addEventListener('change', () => {
-  const dt = document.getElementById('docType').value;
-  if (dt === 'form' || dt === 'auto') {
-    document.querySelector('input[name="engine"][value="gemini"]').checked = true;
-    document.getElementById('geminiKeyRow').style.display = 'flex';
-    statusEl.textContent = dt === 'form'
-      ? 'Đã chuyển sang Gemini để đọc biểu mẫu thuế Nhật. Dán key rồi bấm Đọc.'
-      : 'Đã chuyển sang Gemini để tự nhận diện bảng. Dán key rồi bấm Đọc.';
-  }
-});
 document.getElementById('saveKeyBtn').addEventListener('click', () => {
   const k = document.getElementById('geminiKey').value.trim();
   if (k) { localStorage.setItem(KEY_STORE, k); document.getElementById('keyStatus').textContent = 'Đã lưu key.'; }
@@ -436,6 +419,62 @@ function downloadAutoExcel(name, tables, extraText) {
   XLSX.writeFile(wb, name.replace(/\.[^.]+$/, '') + '_bang.xlsx');
 }
 
+// ---- Xuất Word: bố trí y như giấy tờ gốc — chữ ngoài bảng thành đoạn văn, mỗi bảng thành 1 bảng Word ----
+let docxPromise = null;
+function loadDocx() {
+  if (window.docx) return Promise.resolve(window.docx);
+  if (!docxPromise) {
+    docxPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js';
+      s.onload = () => window.docx ? resolve(window.docx) : reject(new Error('Không tải được thư viện Word.'));
+      s.onerror = () => reject(new Error('Không tải được thư viện Word. Kiểm tra mạng rồi thử lại.'));
+      document.head.appendChild(s);
+    });
+  }
+  return docxPromise;
+}
+async function downloadWord(name, tables, extraText) {
+  const lines = (extraText || []).map(l => String(l ?? '').trim()).filter(Boolean);
+  const tbls = (tables || []).filter(t => (t.headers && t.headers.length) || (t.rows && t.rows.length));
+  if (!lines.length && !tbls.length) { statusEl.innerHTML = '<span class="err">Chưa có nội dung để xuất Word.</span>'; return; }
+  let docx;
+  try { docx = await loadDocx(); } catch (err) { statusEl.innerHTML = '<span class="err">' + (err.message || err) + '</span>'; return; }
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, PageOrientation } = docx;
+  const border = { style: BorderStyle.SINGLE, size: 4, color: 'BFC9D5', space: 0 };
+  const borders = { top: border, left: border, bottom: border, right: border, insideHorizontal: border, insideVertical: border };
+  const cell = (txt, bold, shade) => {
+    const opts = { children: [new Paragraph({ children: [new TextRun({ text: txt, size: 20, bold: !!bold })] })] };
+    if (shade) opts.shading = { type: ShadingType.CLEAR, fill: 'F1F5F9' };
+    return new TableCell(opts);
+  };
+  const children = [];
+  lines.forEach(l => children.push(new Paragraph({ children: [new TextRun({ text: l, size: 22 })], spacing: { after: 60 } })));
+  let maxCols = 0;
+  tbls.forEach(t => { maxCols = Math.max(maxCols, (t.headers || []).length, ...((t.rows || []).map(r => (r || []).length))); });
+  tbls.forEach(t => {
+    if (t.title) children.push(new Paragraph({ children: [new TextRun({ text: String(t.title), bold: true, size: 26 })], spacing: { before: 200, after: 80 } }));
+    const rows = [];
+    const heads = (t.headers || []).map(h => cell(String(h ?? ''), true, true));
+    if (heads.length) rows.push(new TableRow({ children: heads, tableHeader: true }));
+    (t.rows || []).forEach(r => rows.push(new TableRow({ children: (r || []).map(c => cell(c == null ? '' : String(c))) })));
+    if (rows.length) children.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, borders }));
+  });
+  const landscape = maxCols > 10; // bảng nhiều cột thì xoay ngang trang cho đủ chỗ
+  const doc = new Document({ sections: [{ properties: landscape ? { page: { size: { orientation: PageOrientation.LANDSCAPE, width: 16838, height: 11906 } } } : {}, children }] });
+  const blob = await Packer.toBlob(doc);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name.replace(/\.[^.]+$/, '') + '.docx';
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function formToTables(form) {
+  const tables = [];
+  if (form.E && form.E.length) tables.push({ title: 'E. 減価償却費の計算', headers: FORM_E_FIELDS, rows: form.E.map(r => FORM_E_FIELDS.map(f => formCell(r[f]))) });
+  if (form.F && form.F.length) tables.push({ title: 'F. 果樹・牛馬等の育成費用の計算', headers: FORM_F_FIELDS, rows: form.F.map(r => FORM_F_FIELDS.map(f => formCell(r[f]))) });
+  return tables;
+}
+
 function fieldsTable(fields) {
   if (!fields) return '';
   const rows = [];
@@ -561,7 +600,7 @@ function showStoredResult(en) {
     (en.tables ? autoExtraHtml(en.extraText) + autoTablesHtml(en.tables) : en.form ? formTables(en.form) : fieldsTable(en.fields) +
     (en.fields ? '' : billPreviewTable(billRows(text, en.fields))) +
     `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`) +
-    `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div></div>`;
+    `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small wordBtn">Tải file Word</button><button class="small xlsBtn">Tải file Excel</button></div></div>`;
   box.querySelector('.copyBtn').addEventListener('click', async e => { await navigator.clipboard.writeText(text); e.target.textContent = 'Đã sao chép!'; setTimeout(() => e.target.textContent = 'Sao chép chữ', 1500); });
   box.querySelector('.dlBtn').addEventListener('click', () => {
     const a = document.createElement('a');
@@ -570,6 +609,7 @@ function showStoredResult(en) {
     a.click(); URL.revokeObjectURL(a.href);
   });
   box.querySelector('.xlsBtn').addEventListener('click', () => en.tables ? downloadAutoExcel(en.name, en.tables, en.extraText) : en.form ? downloadFormExcel(en.name, en.form) : downloadBillExcel(en.name, text, en.fields));
+  box.querySelector('.wordBtn').addEventListener('click', () => en.tables ? downloadWord(en.name, en.tables, en.extraText || []) : en.form ? downloadWord(en.name, formToTables(en.form), []) : downloadWord(en.name, [], text.split('\n').map(s => s.trim()).filter(Boolean)));
   resultsEl.prepend(box);
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -580,7 +620,7 @@ renderHistory();
 
 // ---- So sánh song song với Excel (mỗi dòng trên bill = 1 dòng trong Excel) ----
 const ocrResults = [];
-let excelText = '', excelFileName = '';
+let excelText = '', excelFileName = '', excelWb = null;
 function refreshCompareSelect() {
   const sel = document.getElementById('compareSelect');
   sel.innerHTML = ocrResults.map((r, i) => `<option value="${i}">${r.name}</option>`).join('');
@@ -591,6 +631,7 @@ document.getElementById('excelInput').addEventListener('change', async e => {
   try {
     const buf = await f.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
+    excelWb = wb; // giữ nguyên workbook để điền kết quả OCR vào rồi tải về
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
     const lines = [];
@@ -664,10 +705,105 @@ document.getElementById('compareBtn').addEventListener('click', () => {
     `<div class="cmpCol"><h3>Text app đọc được (${esc(r.name)})</h3>${col('b')}</div></div>`;
 });
 
+// ---- Điền kết quả OCR vào cột E (正解データ) của sheet ファイルよりの結果 ----
+// Cột D (AIOCR) lúc nào cũng có sẵn kết quả — dùng làm căn hàng: chỉ điền những
+// hàng có tên trường ở cột 項目 và đã có giá trị ở cột D.
+async function ocrFieldsGemini(dataUrl, apiKey, fields) {
+  const small = await downscale(dataUrl, 2000);
+  const base64 = small.split(',')[1];
+  const prompt = 'Đây là ảnh một tài liệu/giấy tờ. Hãy đọc giá trị tương ứng với từng trường sau đây trong ảnh (giữ đúng tên trường, kể cả tiếng Nhật). Trả về DUY NHẤT một JSON object, key là đúng tên trường, value là giá trị đọc được (chuỗi). Trường nào không có hoặc không đọc được thì để chuỗi rỗng "". Không thêm giải thích.\nLưu ý: một số trường là tên cột trong bảng — khi đó lấy giá trị ở hàng dữ liệu ĐẦU TIÊN của bảng đó. Riêng trường 年月日 thì lấy tháng/ngày ở hàng đầu tiên, viết dạng MM/DD (vd 08/01).\nTrường:\n' + fields.map(f => '- ' + f).join('\n');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 4096, responseMimeType: 'application/json' }
+    })
+  });
+  if (!res.ok) throw new Error('Gemini trả lỗi HTTP ' + res.status);
+  const j = await res.json();
+  const out = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!out) throw new Error('Gemini không trả về chữ.');
+  let data;
+  try { data = JSON.parse(out); } catch (e) { throw new Error('Gemini trả về JSON không đọc được. Thử lại.'); }
+  return data || {};
+}
+function tesseractFieldValues(text, fields) {
+  const lines = (text || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const norm = s => s.normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const out = {};
+  for (const f of fields) {
+    const nf = norm(f);
+    const idx = lines.findIndex(l => norm(l) === nf);
+    if (idx >= 0 && lines[idx + 1]) { out[f] = lines[idx + 1]; continue; }
+    const same = lines.find(l => norm(l).startsWith(nf) && norm(l).length > nf.length);
+    out[f] = same ? norm(same).slice(nf.length).replace(/^[:：\s\-]+/, '') : '';
+  }
+  return out;
+}
+function findResultSheet(wb) {
+  const target = 'ファイルよりの結果';
+  if (wb.Sheets[target]) return { name: target, ws: wb.Sheets[target] };
+  for (const n of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const cells = rows[i].map(c => String(c).trim());
+      if (cells.includes('AIOCR') && cells.includes('正解データ')) return { name: n, ws: wb.Sheets[n] };
+    }
+  }
+  return null;
+}
+document.getElementById('fillExcelBtn').addEventListener('click', async () => {
+  const out = document.getElementById('fillOut');
+  if (!excelWb) { out.innerHTML = '<p class="err">Chưa có file Excel — bấm "Chọn file Excel" trước.</p>'; return; }
+  if (!ocrResults.length) { out.innerHTML = '<p class="err">Chưa có bill nào được đọc — đọc ảnh trước rồi điền.</p>'; return; }
+  const r = ocrResults[+document.getElementById('compareSelect').value || 0];
+  const found = findResultSheet(excelWb);
+  if (!found) { out.innerHTML = '<p class="err">Không tìm thấy sheet "ファイルよりの結果" trong file Excel.</p>'; return; }
+  const rows = XLSX.utils.sheet_to_json(found.ws, { header: 1, defval: '' });
+  let hi = -1, cItem = -1, cAi = -1, cAns = -1;
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const cells = rows[i].map(c => String(c).trim());
+    const a = cells.indexOf('項目'), b = cells.indexOf('AIOCR'), c = cells.indexOf('正解データ');
+    if (a >= 0 && b >= 0 && c >= 0) { hi = i; cItem = a; cAi = b; cAns = c; break; }
+  }
+  if (hi < 0) { out.innerHTML = '<p class="err">Sheet "' + esc(found.name) + '" không có đủ 3 cột 項目 / AIOCR / 正解データ.</p>'; return; }
+  const jobs = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const field = String(rows[i][cItem] || '').trim();
+    const dVal = String(rows[i][cAi] || '').trim();
+    if (field && dVal) jobs.push({ row: i, field });
+  }
+  if (!jobs.length) { out.innerHTML = '<p class="err">Không có hàng nào có đủ tên trường (cột 項目) + kết quả sẵn ở cột D.</p>'; return; }
+  out.innerHTML = '<p class="hint">Đang đọc giá trị cho ' + jobs.length + ' trường từ "' + esc(r.name) + '"...</p>';
+  let values = {};
+  try {
+    if (r.engine === 'gemini') {
+      const apiKey = document.getElementById('geminiKey').value.trim() || localStorage.getItem(KEY_STORE) || '';
+      if (!apiKey) { out.innerHTML = '<p class="err">Chưa có key Gemini. Dán key vào ô ở bước 2 rồi bấm Lưu key.</p>'; return; }
+      values = await ocrFieldsGemini(r.image || '', apiKey, jobs.map(j => j.field));
+    } else {
+      values = tesseractFieldValues(r.text, jobs.map(j => j.field));
+    }
+  } catch (err) {
+    out.innerHTML = '<p class="err">Đọc trường lỗi: ' + esc(String(err.message || err)) + '</p>';
+    return;
+  }
+  let filled = 0;
+  const missing = [];
+  jobs.forEach(j => {
+    let v = String(values[j.field] ?? '').trim();
+    if (j.field === '年月日') { const dm = v.match(/^(\d{1,2})\/(\d{1,2})$/); if (dm) v = dm[1].padStart(2, '0') + '/' + dm[2].padStart(2, '0'); } // 8/1 -> 08/01
+    if (v) { XLSX.utils.sheet_add_aoa(found.ws, [[v]], { origin: { r: j.row, c: cAns } }); filled++; }
+    else missing.push(j.field);
+  });
+  const outName = excelFileName.replace(/\.xlsx?$/i, '').replace(/\.csv$/i, '') + '_da-dien-ocr.xlsx';
+  XLSX.writeFile(excelWb, outName);
+  out.innerHTML = `<p><span class="ok">Đã điền ${filled}/${jobs.length} ô vào cột E (sheet "${esc(found.name)}").</span> File đã tải về: <b>${esc(outName)}</b>${missing.length ? '<br>Trường không đọc được (để trống): ' + missing.map(esc).join(', ') : ''}</p>`;
+});
+
 document.getElementById('runBtn').addEventListener('click', async () => {
   if (!files.length) { statusEl.textContent = 'Chưa có ảnh bill nào. Hãy thêm ảnh ở bước 1.'; return; }
-  const docType = document.getElementById('docType').value;
-  const engine = (docType === 'form' || docType === 'auto') ? 'gemini' : document.querySelector('input[name="engine"]:checked').value;
+  const engine = document.querySelector('input[name="engine"]:checked').value;
   let apiKey = '';
   if (engine === 'gemini') {
     apiKey = document.getElementById('geminiKey').value.trim() || localStorage.getItem(KEY_STORE) || '';
@@ -685,34 +821,18 @@ document.getElementById('runBtn').addEventListener('click', async () => {
     resultsEl.appendChild(box);
     try {
       const small = await downscale(it.dataUrl);
-      const r = docType === 'form'
-        ? await ocrFormGemini(small, apiKey)
-        : docType === 'auto'
-          ? await ocrAutoGemini(small, apiKey)
-          : engine === 'gemini'
-            ? await ocrGemini(small, apiKey)
-            : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
+      const r = engine === 'gemini'
+        ? await ocrAutoGemini(small, apiKey)
+        : await ocrTesseract(small, p => { box.querySelector('header span').textContent = 'đang đọc ' + p + '%...'; });
       const text = r.text || '(không đọc được chữ nào — thử chụp lại rõ hơn hoặc dùng Gemini)';
       box.querySelector('header span').textContent = engine === 'gemini' ? 'Gemini' : 'Tesseract';
-      if (r.tables) {
-        box.querySelector('.body').innerHTML =
-          autoExtraHtml(r.extraText) + autoTablesHtml(r.tables) +
-          `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
-        box.querySelector('.xlsBtn').addEventListener('click', () => downloadAutoExcel(it.name, r.tables, r.extraText));
-      } else if (r.form) {
-        box.querySelector('.body').innerHTML =
-          formTables(r.form) +
-          `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
-        box.querySelector('.xlsBtn').addEventListener('click', () => downloadFormExcel(it.name, r.form));
-      } else {
-        const xlsRows = billRows(text, r.fields);
-        box.querySelector('.body').innerHTML =
-          fieldsTable(r.fields) +
-          (r.fields ? '' : billPreviewTable(xlsRows)) +
-          `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>` +
-          `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small xlsBtn">Tải file Excel</button></div>`;
-        box.querySelector('.xlsBtn').addEventListener('click', () => downloadBillExcel(it.name, text, r.fields));
-      }
+      const extraLines = r.extraText || (r.text ? r.text.split('\n').map(s => s.trim()).filter(Boolean) : []);
+      const tables = r.tables || [];
+      box.querySelector('.body').innerHTML =
+        (tables.length ? autoExtraHtml(r.extraText) + autoTablesHtml(tables) : `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`) +
+        `<div class="row"><button class="small copyBtn">Sao chép chữ</button><button class="small dlBtn">Tải file .txt</button><button class="small wordBtn">Tải file Word</button><button class="small xlsBtn">Tải file Excel</button></div>`;
+      box.querySelector('.wordBtn').addEventListener('click', () => downloadWord(it.name, tables, extraLines));
+      box.querySelector('.xlsBtn').addEventListener('click', () => downloadAutoExcel(it.name, tables, extraLines));
       box.querySelector('.copyBtn').addEventListener('click', async e => { await navigator.clipboard.writeText(text); e.target.textContent = 'Đã sao chép!'; setTimeout(() => e.target.textContent = 'Sao chép chữ', 1500); });
       box.querySelector('.dlBtn').addEventListener('click', () => {
         const a = document.createElement('a');
@@ -722,7 +842,7 @@ document.getElementById('runBtn').addEventListener('click', async () => {
       });
       const thumb = await downscale(it.dataUrl, 160);
       saveHistoryEntry({ id: it.id + '-' + Date.now(), name: it.name, date: Date.now(), engine, text, fields: r.fields || null, form: r.form || null, tables: r.tables || null, extraText: r.extraText || null, thumb });
-      ocrResults.push({ id: it.id, name: it.name, text });
+      ocrResults.push({ id: it.id, name: it.name, text, engine, image: it.dataUrl });
       refreshCompareSelect();
     } catch (err) {
       box.querySelector('header span').innerHTML = '<span class="err">lỗi</span>';
