@@ -22,6 +22,8 @@ Mở app tại: https://khoahuynhanh.github.io/bill-ocr-jp/ (bật GitHub Pages 
 
 Ở bước 2 chọn **Loại giấy tờ: Tự nhận diện bảng** (tự chuyển sang Gemini, cần key). Gemini tự tìm TẤT CẢ bảng trên trang — không cần mẫu cố định — hiện từng bảng trong kết quả, nút **Tải file Excel** tải về file `.xlsx` với mỗi bảng là 1 sheet (tên sheet = tiêu đề bảng). Bảng trống (không có dòng dữ liệu) được bỏ qua. Đã kiểm thật bằng ảnh FA3150 p3: tìm đủ 5 bảng, giữ lại 3 bảng có dữ liệu (E 12 dòng, F 4 dòng, G 2 dòng), các giá trị chính đều đúng (作業場, 7,200,000, 331,200, トラクターB, 667,333, さくら, 27,708, G: 小作料 500,000 / 賃借料 250,000).
 
+**Đọc hết mọi chữ, kể cả ngoài bảng (04/12):** chế độ tự nhận diện giờ đọc HẾT chữ trên trang — chữ ngoài bảng (tiêu đề, số hiệu, ngày tháng, ô thông tin đầu/cuối trang, ghi chú) gom vào mục "Chữ ngoài bảng" hiện trong kết quả + sheet riêng trong file Excel. Kiểm thật bằng ảnh 出納帳 (xoay ngang): đọc được 21 dòng chữ ngoài bảng (gồm cả phần đầu trang 整理番号, 団体コード, 事業者コード, 236512, 出本農園...) + bảng chính 15 dòng. Ảnh chụp bị xoay/ngang thì bấm nút ↻ trên ảnh thu nhỏ để xoay 90° cho thẳng trước khi đọc (xoay xong đọc chính xác hơn).
+
 ## Xuất Excel
 
 Mỗi kết quả có nút **Tải file Excel**: file .xlsx xếp đúng hàng đúng cột như bảng mẫu — hàng Ngày, hàng Tổng tiền, rồi mỗi món 1 hàng dạng "tên món — giá" (cột đầu là nhãn Ngày/Tổng tiền/Món, cột sau là giá trị). Chế độ Gemini dùng thẳng thông tin đã tách; chế độ Tesseract thì app tự tách Ngày/Tổng tiền/Món từ chữ đọc được (bỏ các dòng tiền phụ như 項目總計, 加一服務費, 現金, 找回). Trước khi tải, bảng này hiện ngay trong kết quả để bạn xem trước.
